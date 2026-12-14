@@ -1209,6 +1209,70 @@ export const auctionService = {
     return updated;
   },
 
+  async endAuction(auctionId: string): Promise<AuctionBundle> {
+    const bundle = await mustGetBundle(auctionId);
+    const now = new Date().toISOString();
+    const updated: AuctionBundle = {
+      ...bundle,
+      auction: { ...bundle.auction, status: 'completed' },
+      state: {
+        auctionId,
+        currentPlayerId: null,
+        currentBid: 0,
+        leadingTeamId: null,
+        hammerStatus: 'idle',
+        activeCategory: null,
+        breakMessage: null,
+        timerEndsAt: null,
+        updatedAt: now,
+      },
+    };
+    if (isSupabaseConfigured) {
+      broadcastToSupabaseChannel(auctionId, updated);
+      const sb = getSupabaseClient()!;
+      await Promise.all([
+        sb.from('auctions').update({ status: 'completed' }).eq('id', auctionId),
+        sb
+          .from('auction_state')
+          .update({
+            current_player_id: null,
+            current_bid: 0,
+            leading_team_id: null,
+            hammer_status: 'idle',
+            active_category: null,
+            break_message: null,
+            timer_ends_at: null,
+            updated_at: now,
+          })
+          .eq('auction_id', auctionId),
+      ]);
+    } else {
+      writeLocalBundle(updated);
+    }
+    return updated;
+  },
+
+  async reopenAuction(auctionId: string): Promise<AuctionBundle> {
+    const bundle = await mustGetBundle(auctionId);
+    const now = new Date().toISOString();
+    const updated: AuctionBundle = {
+      ...bundle,
+      auction: { ...bundle.auction, status: 'live' },
+      state: {
+        ...bundle.state,
+        updatedAt: now,
+      },
+    };
+    if (isSupabaseConfigured) {
+      broadcastToSupabaseChannel(auctionId, updated);
+      const sb = getSupabaseClient()!;
+      await sb.from('auctions').update({ status: 'live' }).eq('id', auctionId);
+    } else {
+      writeLocalBundle(updated);
+    }
+    return updated;
+  },
+
   subscribeToAuction(
     auctionId: string,
     callback: (bundle: AuctionBundle) => void

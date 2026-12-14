@@ -106,5 +106,13 @@ describe('Full Auction Lifecycle Integration', () => {
     expect(resumed.auction.status).toBe('live');
     expect(resumed.state.hammerStatus).toBe('idle');
     expect(resumed.state.breakMessage).toBeNull();
+
+    // 12. End Auction & Reopen
+    const ended = await auctionService.endAuction(id);
+    expect(ended.auction.status).toBe('completed');
+    expect(ended.state.currentPlayerId).toBeNull();
+
+    const reopened = await auctionService.reopenAuction(id);
+    expect(reopened.auction.status).toBe('live');
   });
 });

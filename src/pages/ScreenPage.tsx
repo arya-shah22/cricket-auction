@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { Coffee, Gavel, Sparkles, Trophy } from 'lucide-react';
+import { Coffee, Gavel, Lock, Sparkles, Trophy } from 'lucide-react';
 import { AvatarBadge } from '../components/AvatarBadge';
 import { BroadcastTransition } from '../components/BroadcastTransition';
 import { CountdownBadge } from '../components/CountdownBadge';
@@ -37,6 +37,27 @@ export function ScreenPage() {
   const { auction, teams, players, state } = bundle;
   const currentPlayer = players.find((p) => p.id === state.currentPlayerId) ?? null;
   const leadingTeam = teams.find((t) => t.id === state.leadingTeamId) ?? null;
+
+  if (auction.status === 'completed') {
+    return (
+      <div className="min-h-screen broadcast-bg text-white flex flex-col items-center justify-center p-6 text-center">
+        <div className="broadcast-panel-crimson rounded-3xl p-10 max-w-xl w-full space-y-4">
+          <div className="flex justify-center">
+            <AvatarBadge src={auction.logoUrl} name={auction.name} colorHex="#ef4444" size="lg" />
+          </div>
+          <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-red-600/20 border border-red-500/40 text-red-300 text-xs font-extrabold uppercase tracking-widest">
+            <Lock className="w-3.5 h-3.5" />
+            Link Expired
+          </div>
+          <h1 className="text-3xl sm:text-4xl font-black text-white">{auction.name}</h1>
+          <p className="text-sm sm:text-base text-slate-300">
+            This Big Screen broadcast link has expired because the auction has ended. Thank you for
+            joining!
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen broadcast-bg text-white flex flex-col justify-between p-5 sm:p-8 select-none overflow-x-hidden">

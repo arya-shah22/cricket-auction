@@ -11,6 +11,7 @@ import {
   Gavel,
   Lock,
   Monitor,
+  OctagonX,
   Pencil,
   Play,
   Plus,
@@ -435,6 +436,28 @@ export function AdminPage() {
               <Download className="w-3.5 h-3.5" />
               Export
             </button>
+            {auction.status !== 'completed' && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (
+                    !window.confirm(
+                      'End this auction? Big Screen and Player Live links will expire.'
+                    )
+                  ) {
+                    return;
+                  }
+                  handleAction(
+                    () => auctionService.endAuction(auction.id),
+                    'Auction ended • Live links expired'
+                  );
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-red-600/20 border border-red-500/40 text-red-300 hover:bg-red-600 hover:text-white cursor-pointer transition"
+              >
+                <OctagonX className="w-3.5 h-3.5" />
+                End Auction
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -660,7 +683,39 @@ export function AdminPage() {
 
                 {!currentPlayer ? (
                   <div className="py-8 text-center space-y-4">
-                    {state.hammerStatus === 'break' ? (
+                    {auction.status === 'completed' ? (
+                      <>
+                        <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-red-600/20 border border-red-500/40 text-red-300 text-xs font-extrabold uppercase tracking-wider">
+                          <OctagonX className="w-4 h-4" />
+                          Auction Completed
+                        </div>
+                        <p className="text-sm text-slate-300">
+                          This auction has ended. Big Screen and Player Live links are now expired.
+                        </p>
+                        <div className="flex flex-wrap items-center justify-center gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => exportAuctionToExcel(auction, teams, players)}
+                            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs cursor-pointer"
+                          >
+                            <Download className="w-4 h-4" />
+                            Export Final Results (.xlsx)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleAction(
+                                () => auctionService.reopenAuction(auction.id),
+                                'Auction reopened'
+                              )
+                            }
+                            className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-white font-bold text-xs cursor-pointer"
+                          >
+                            Reopen Auction
+                          </button>
+                        </div>
+                      </>
+                    ) : state.hammerStatus === 'break' ? (
                       <>
                         <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 text-xs font-extrabold uppercase tracking-wider">
                           <Coffee className="w-4 h-4" />

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { Coffee, Gavel, Sparkles, Trophy } from 'lucide-react';
+import { Coffee, Gavel, Lock, Sparkles, Trophy } from 'lucide-react';
 import { AvatarBadge } from '../components/AvatarBadge';
 import { BidTimeline } from '../components/BidTimeline';
 import { BroadcastTransition } from '../components/BroadcastTransition';
@@ -42,6 +42,26 @@ export function LivePlayerPage() {
   const { auction, teams, players, state, bidsLog } = bundle;
   const currentPlayer = players.find((p) => p.id === state.currentPlayerId) ?? null;
   const leadingTeam = teams.find((t) => t.id === state.leadingTeamId) ?? null;
+
+  if (auction.status === 'completed') {
+    return (
+      <div className="min-h-screen broadcast-bg text-slate-100 flex flex-col items-center justify-center p-6 text-center">
+        <div className="broadcast-panel-crimson rounded-2xl p-8 max-w-md w-full space-y-4">
+          <div className="flex justify-center">
+            <AvatarBadge src={auction.logoUrl} name={auction.name} colorHex="#ef4444" size="md" />
+          </div>
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-600/20 border border-red-500/40 text-red-300 text-[11px] font-extrabold uppercase tracking-wider">
+            <Lock className="w-3.5 h-3.5" />
+            Link Expired
+          </div>
+          <h1 className="text-2xl font-black text-white">{auction.name}</h1>
+          <p className="text-sm text-slate-300">
+            This Player Live Bids link has expired because the auction has been completed.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen broadcast-bg text-slate-100 flex flex-col">
