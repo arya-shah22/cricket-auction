@@ -1,0 +1,142 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background-color: #070a10;
+    color: #f1f5f9;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.broadcast-bg {
+  background-color: #070a10;
+  background-image:
+    radial-gradient(ellipse 65% 40% at 78% 0%, rgba(185, 28, 28, 0.22), transparent 70%),
+    radial-gradient(ellipse 50% 35% at 15% 5%, rgba(220, 38, 38, 0.12), transparent 65%);
+}
+
+.broadcast-panel {
+  background: linear-gradient(180deg, rgba(16, 22, 34, 0.96) 0%, rgba(11, 15, 24, 0.98) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.75);
+}
+
+.broadcast-panel-crimson {
+  background: linear-gradient(135deg, rgba(127, 29, 29, 0.26) 0%, rgba(13, 17, 27, 0.98) 55%);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  box-shadow: 0 14px 38px -12px rgba(185, 28, 28, 0.3);
+}
+
+/* Native <dialog> modal scroll containment (Modern Web Guidance) */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: rgb(2 6 23 / 0.8);
+  backdrop-filter: blur(4px);
+}
+
+@keyframes hammer-pop {
+  0% {
+    opacity: 0;
+    transform: scale(1.5) rotate(-6deg);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(0.96) rotate(-2deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(-2deg);
+  }
+}
+
+.animate-hammer {
+  animation: hammer-pop 0.38s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes logo-stinger-sweep {
+  0% {
+    opacity: 0;
+    transform: translateX(-60vw) scale(0.6);
+  }
+  28% {
+    opacity: 1;
+    transform: translateX(0) scale(1.12);
+  }
+  65% {
+    opacity: 1;
+    transform: translateX(0) scale(1.02);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(60vw) scale(0.75);
+  }
+}
+
+@keyframes stinger-backdrop {
+  0% {
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes player-card-enter {
+  0% {
+    opacity: 0;
+    transform: scale(0.92) translateY(12px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes bid-pop {
+  0% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.animate-stinger-sweep {
+  animation: logo-stinger-sweep 1.25s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-stinger-backdrop {
+  animation: stinger-backdrop 1.25s ease-in-out forwards;
+}
+
+.animate-player-enter {
+  animation: player-card-enter 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-bid-pop {
+  animation: bid-pop 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-stinger-sweep,
+  .animate-stinger-backdrop,
+  .animate-player-enter,
+  .animate-bid-pop,
+  .animate-hammer {
+    animation: none !important;
+  }
+}
