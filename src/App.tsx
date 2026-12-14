@@ -10,6 +10,7 @@ export default function App() {
     <BrowserRouter>
       <Routes>
         <Route path="/" element={<HomePage />} />
+        <Route path="/organizer" element={<HomePage initialPrompt />} />
         <Route path="/admin/:auctionId" element={<AdminPage />} />
         <Route path="/screen/:auctionId" element={<ScreenPage />} />
         <Route path="/watch/:auctionId" element={<WatchPage />} />
