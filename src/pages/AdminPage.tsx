@@ -151,6 +151,12 @@ export function AdminPage() {
     return combined;
   }, [bundle]);
 
+  const activeCategory = bundle?.state.activeCategory ?? null;
+
+  useEffect(() => {
+    setInvGrade(activeCategory ?? 'ALL');
+  }, [activeCategory]);
+
   if (loading) {
     return (
       <div className="min-h-screen broadcast-bg flex items-center justify-center text-slate-300">
@@ -233,11 +239,6 @@ export function AdminPage() {
       ? Math.round(((soldPlayers.length + unsoldPlayers.length) / players.length) * 100)
       : 0;
 
-  const activeCategory = state.activeCategory ?? null;
-
-  useEffect(() => {
-    setInvGrade(activeCategory ?? 'ALL');
-  }, [activeCategory]);
   const activeCatPending = activeCategory
     ? pendingPlayers.filter(
         (p) => p.categorySet.trim().toLowerCase() === activeCategory.trim().toLowerCase()
