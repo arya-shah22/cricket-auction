@@ -631,9 +631,10 @@ export const auctionService = {
 
   async bringPlayerToBlock(
     auctionId: string,
-    playerId?: string
+    playerId?: string,
+    existingBundle?: AuctionBundle
   ): Promise<AuctionBundle> {
-    const bundle = await mustGetBundle(auctionId);
+    const bundle = existingBundle ?? (await mustGetBundle(auctionId));
     const activeCat = bundle.state.activeCategory;
     const sortedPending = [...bundle.players]
       .filter((p) => {
@@ -710,14 +711,20 @@ export const auctionService = {
         ops.push(sb.from('players').update({ status: 'pending' }).in('id', prevActiveIds));
       }
       await Promise.all(ops);
+      broadcastToSupabaseChannel(auctionId, updated);
     } else {
       writeLocalBundle(updated);
     }
     return updated;
   },
 
-  async placeBid(auctionId: string, teamId: string, customAmount?: number): Promise<AuctionBundle> {
-    const bundle = await mustGetBundle(auctionId);
+  async placeBid(
+    auctionId: string,
+    teamId: string,
+    customAmount?: number,
+    existingBundle?: AuctionBundle
+  ): Promise<AuctionBundle> {
+    const bundle = existingBundle ?? (await mustGetBundle(auctionId));
     const currentPlayer = bundle.players.find(
       (p) => p.id === bundle.state.currentPlayerId
     );
@@ -826,14 +833,15 @@ export const auctionService = {
           created_at: bidLog.createdAt,
         }),
       ]);
+      broadcastToSupabaseChannel(auctionId, updated);
     } else {
       writeLocalBundle(updated);
     }
     return updated;
   },
 
-  async markSold(auctionId: string): Promise<AuctionBundle> {
-    const bundle = await mustGetBundle(auctionId);
+  async markSold(auctionId: string, existingBundle?: AuctionBundle): Promise<AuctionBundle> {
+    const bundle = existingBundle ?? (await mustGetBundle(auctionId));
     const { currentPlayerId, leadingTeamId, currentBid } = bundle.state;
     if (!currentPlayerId || !leadingTeamId) {
       throw new Error('Cannot mark SOLD without a leading bid');
@@ -941,14 +949,15 @@ export const auctionService = {
           created_at: tx.createdAt,
         }),
       ]);
+      broadcastToSupabaseChannel(auctionId, updated);
     } else {
       writeLocalBundle(updated);
     }
     return updated;
   },
 
-  async markUnsold(auctionId: string): Promise<AuctionBundle> {
-    const bundle = await mustGetBundle(auctionId);
+  async markUnsold(auctionId: string, existingBundle?: AuctionBundle): Promise<AuctionBundle> {
+    const bundle = existingBundle ?? (await mustGetBundle(auctionId));
     const { currentPlayerId } = bundle.state;
     if (!currentPlayerId) throw new Error('No active player');
 
@@ -985,6 +994,7 @@ export const auctionService = {
           })
           .eq('auction_id', auctionId),
       ]);
+      broadcastToSupabaseChannel(auctionId, updated);
     } else {
       writeLocalBundle(updated);
     }
@@ -1191,13 +1201,23 @@ export const auctionService = {
   ): () => void {
     if (isSupabaseConfigured) {
       const sb = getSupabaseClient()!;
-      const refresh = async () => {
-        const b = await fetchBundleFromSupabase(auctionId);
-        if (b) callback(b);
+      let timer: number | null = null;
+      const refresh = () => {
+        if (timer !== null) window.clearTimeout(timer);
+        timer = window.setTimeout(async () => {
+          const b = await fetchBundleFromSupabase(auctionId);
+          if (b) callback(b);
+        }, 80);
       };
 
       const sub = sb
         .channel(`auction-${auctionId}`)
+        .on('broadcast', { event: 'bundle' }, (msg) => {
+          const payload = msg.payload as AuctionBundle | undefined;
+          if (payload?.auction?.id === auctionId) {
+            callback(payload);
+          }
+        })
         .on(
           'postgres_changes',
           { event: '*', schema: 'public', table: 'auction_state', filter: `auction_id=eq.${auctionId}` },
@@ -1220,7 +1240,11 @@ export const auctionService = {
         )
         .subscribe();
 
+      activeSupabaseChannels.set(auctionId, sub);
+
       return () => {
+        if (timer !== null) window.clearTimeout(timer);
+        activeSupabaseChannels.delete(auctionId);
         sb.removeChannel(sub);
       };
     }
@@ -1294,9 +1318,22 @@ async function mustGetBundle(auctionId: string): Promise<AuctionBundle> {
   return bundle;
 }
 
+const activeSupabaseChannels = new Map<string, ReturnType<NonNullable<ReturnType<typeof getSupabaseClient>>['channel']>>();
+
+function broadcastToSupabaseChannel(auctionId: string, bundle: AuctionBundle): void {
+  const ch = activeSupabaseChannels.get(auctionId);
+  if (!ch) return;
+  void ch.send({
+    type: 'broadcast',
+    event: 'bundle',
+    payload: bundle,
+  });
+}
+
 async function persistBundle(bundle: AuctionBundle): Promise<void> {
   if (isSupabaseConfigured) {
     await saveBundleToSupabase(bundle);
+    broadcastToSupabaseChannel(bundle.auction.id, bundle);
   } else {
     writeLocalBundle(bundle);
   }

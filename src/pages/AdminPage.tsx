@@ -44,7 +44,7 @@ import {
   parsePlayerExcelFile,
   type ExcelParseResult,
 } from '../engine/excelUtils';
-import type { CategoryConfig, PlayerRole, WalletMode } from '../engine/types';
+import type { AuctionBundle, CategoryConfig, PlayerRole, WalletMode } from '../engine/types';
 import { useAuctionBundle } from '../hooks/useAuctionBundle';
 import { auctionService } from '../services/auctionService';
 import { SOUND_CATALOG, playSound, unlockAudio } from '../utils/soundEffects';
@@ -54,7 +54,7 @@ type BottomPanelTab = 'all' | 'sold' | 'unsold' | 'bids';
 
 export function AdminPage() {
   const { auctionId } = useParams<{ auctionId: string }>();
-  const { bundle, loading, error } = useAuctionBundle(auctionId);
+  const { bundle, setBundle, loading, error } = useAuctionBundle(auctionId);
 
   const [unlocked, setUnlocked] = useState(false);
   const [pinInput, setPinInput] = useState('');
@@ -282,9 +282,15 @@ export function AdminPage() {
 
   const teamMap = new Map(teams.map((t) => [t.id, t]));
 
-  const handleAction = async (fn: () => Promise<unknown>, successMsg?: string) => {
+  const handleAction = async (
+    fn: () => Promise<AuctionBundle | unknown>,
+    successMsg?: string
+  ) => {
     try {
-      await fn();
+      const result = await fn();
+      if (result && typeof result === 'object' && 'auction' in result && 'state' in result) {
+        setBundle(result as AuctionBundle);
+      }
       if (successMsg) notify(successMsg);
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Action failed');
@@ -297,7 +303,7 @@ export function AdminPage() {
     const amt = Number(customBidAmount);
     if (!tid || !Number.isFinite(amt) || amt <= 0) return;
     await handleAction(
-      () => auctionService.placeBid(auction.id, tid, amt),
+      () => auctionService.placeBid(auction.id, tid, amt, bundle),
       `Custom bid ${formatCurrency(amt, auction.currencyLabel)} placed`
     );
     setCustomBidAmount('');
@@ -858,7 +864,9 @@ export function AdminPage() {
                             type="button"
                             disabled={!canClick}
                             onClick={() =>
-                              handleAction(() => auctionService.placeBid(auction.id, team.id))
+                              handleAction(() =>
+                                auctionService.placeBid(auction.id, team.id, undefined, bundle)
+                              )
                             }
                             className={`rounded-xl border p-3 text-left transition ${
                               state.leadingTeamId === team.id
@@ -944,7 +952,7 @@ export function AdminPage() {
                             disabled={!state.leadingTeamId}
                             onClick={() =>
                               handleAction(
-                                () => auctionService.markSold(auction.id),
+                                () => auctionService.markSold(auction.id, bundle),
                                 'Player SOLD!'
                               )
                             }
@@ -956,7 +964,7 @@ export function AdminPage() {
                             type="button"
                             onClick={() =>
                               handleAction(
-                                () => auctionService.markUnsold(auction.id),
+                                () => auctionService.markUnsold(auction.id, bundle),
                                 'Marked UNSOLD'
                               )
                             }
