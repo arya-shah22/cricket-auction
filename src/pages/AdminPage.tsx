@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   Activity,
@@ -234,6 +234,10 @@ export function AdminPage() {
       : 0;
 
   const activeCategory = state.activeCategory ?? null;
+
+  useEffect(() => {
+    setInvGrade(activeCategory ?? 'ALL');
+  }, [activeCategory]);
   const activeCatPending = activeCategory
     ? pendingPlayers.filter(
         (p) => p.categorySet.trim().toLowerCase() === activeCategory.trim().toLowerCase()
@@ -589,7 +593,7 @@ export function AdminPage() {
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-bold text-white">Player Inventory</h2>
                 <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-red-600/20 text-red-300 border border-red-500/30 tabular-nums">
-                  {pendingPlayers.length} Remaining
+                  {filteredInventory.length} Remaining
                 </span>
               </div>
 
