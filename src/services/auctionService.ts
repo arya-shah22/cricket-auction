@@ -279,6 +279,27 @@ export const auctionService = {
     return this.updateAuctionSettings(auctionId, { status });
   },
 
+  async deleteAuction(auctionId: string): Promise<void> {
+    if (isSupabaseConfigured) {
+      const sb = getSupabaseClient()!;
+      const { error } = await sb.from('auctions').delete().eq('id', auctionId);
+      if (error) throw new Error(`Failed to delete auction: ${error.message}`);
+      return;
+    }
+
+    localStorage.removeItem(`${STORAGE_PREFIX}${auctionId}`);
+    try {
+      const rawIdx = localStorage.getItem(INDEX_KEY);
+      const ids: string[] = rawIdx ? (JSON.parse(rawIdx) as string[]) : [];
+      localStorage.setItem(
+        INDEX_KEY,
+        JSON.stringify(ids.filter((id) => id !== auctionId))
+      );
+    } catch {
+      // ignore
+    }
+  },
+
   async updateCategorySettings(
     auctionId: string,
     settings: {

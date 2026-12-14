@@ -7,6 +7,7 @@ import {
   PlusCircle,
   ShieldCheck,
   Smartphone,
+  Trash2,
   Trophy,
   Unlock,
   Users,
@@ -429,6 +430,27 @@ export function HomePage({ initialPrompt = false }: { initialPrompt?: boolean })
                       <Smartphone className="w-3.5 h-3.5" />
                       Player Live Bids
                     </button>
+                    {organizerUnlocked && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!window.confirm(`Delete "${a.name}"? This cannot be undone.`)) return;
+                          try {
+                            await auctionService.deleteAuction(a.id);
+                            setAuctions((prev) => prev.filter((item) => item.id !== a.id));
+                          } catch (err) {
+                            setActionError(
+                              err instanceof Error ? err.message : 'Failed to delete auction'
+                            );
+                          }
+                        }}
+                        className="ml-auto inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-red-500/10 border border-red-500/30 text-red-400 hover:bg-red-500/20 cursor-pointer"
+                        aria-label={`Delete ${a.name}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Delete
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}
