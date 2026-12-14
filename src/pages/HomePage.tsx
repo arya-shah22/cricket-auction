@@ -39,14 +39,22 @@ export function HomePage({ initialPrompt = false }: { initialPrompt?: boolean })
   const [adminPin, setAdminPin] = useState('1234');
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
-    auctionService.listLocalAuctions().then(setAuctions);
+    auctionService.listLocalAuctions().then(setAuctions).catch((e) => {
+      setActionError(e instanceof Error ? e.message : 'Failed to load auctions');
+    });
   }, []);
 
   const handleLaunchDemo = async () => {
-    const demo = await auctionService.ensureDemoAuction();
-    navigate(`/admin/${demo.auction.id}`);
+    setActionError(null);
+    try {
+      const demo = await auctionService.ensureDemoAuction();
+      navigate(`/admin/${demo.auction.id}`);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to launch demo auction');
+    }
   };
 
   const handleLogoUpload = async (file: File | undefined) => {
@@ -154,6 +162,11 @@ export function HomePage({ initialPrompt = false }: { initialPrompt?: boolean })
       </header>
 
       <main className="max-w-6xl mx-auto px-4 sm:px-6 py-10 space-y-10">
+        {actionError && (
+          <div className="rounded-xl border border-red-500/50 bg-red-500/15 px-4 py-3 text-sm text-red-200">
+            {actionError}
+          </div>
+        )}
         {!organizerUnlocked && showPasscodeBox && (
           <section className="broadcast-panel-crimson rounded-2xl p-6 max-w-md mx-auto">
             <form onSubmit={handleUnlockOrganizer} className="space-y-4">

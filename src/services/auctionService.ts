@@ -1294,7 +1294,7 @@ async function fetchBundleFromSupabase(auctionId: string): Promise<AuctionBundle
 async function saveBundleToSupabase(bundle: AuctionBundle): Promise<void> {
   const sb = getSupabaseClient()!;
   const a = bundle.auction;
-  await sb.from('auctions').upsert({
+  const { error: aErr } = await sb.from('auctions').upsert({
     id: a.id,
     name: a.name,
     tagline: a.tagline,
@@ -1313,9 +1313,10 @@ async function saveBundleToSupabase(bundle: AuctionBundle): Promise<void> {
     admin_pin: a.adminPin,
     created_at: a.createdAt,
   });
+  if (aErr) throw new Error(`Supabase auctions error: ${aErr.message}`);
 
   if (bundle.teams.length > 0) {
-    await sb.from('teams').upsert(
+    const { error: tErr } = await sb.from('teams').upsert(
       bundle.teams.map((t) => ({
         id: t.id,
         auction_id: t.auctionId,
@@ -1330,10 +1331,11 @@ async function saveBundleToSupabase(bundle: AuctionBundle): Promise<void> {
         share_token: t.shareToken,
       }))
     );
+    if (tErr) throw new Error(`Supabase teams error: ${tErr.message}`);
   }
 
   if (bundle.players.length > 0) {
-    await sb.from('players').upsert(
+    const { error: pErr } = await sb.from('players').upsert(
       bundle.players.map((p) => ({
         id: p.id,
         auction_id: p.auctionId,
@@ -1349,9 +1351,10 @@ async function saveBundleToSupabase(bundle: AuctionBundle): Promise<void> {
         sort_order: p.sortOrder,
       }))
     );
+    if (pErr) throw new Error(`Supabase players error: ${pErr.message}`);
   }
 
-  await sb.from('auction_state').upsert({
+  const { error: sErr } = await sb.from('auction_state').upsert({
     auction_id: bundle.state.auctionId,
     current_player_id: bundle.state.currentPlayerId,
     current_bid: bundle.state.currentBid,
@@ -1362,9 +1365,10 @@ async function saveBundleToSupabase(bundle: AuctionBundle): Promise<void> {
     timer_ends_at: bundle.state.timerEndsAt,
     updated_at: bundle.state.updatedAt,
   });
+  if (sErr) throw new Error(`Supabase state error: ${sErr.message}`);
 
   if (bundle.bidsLog.length > 0) {
-    await sb.from('bids_log').upsert(
+    const { error: bErr } = await sb.from('bids_log').upsert(
       bundle.bidsLog.slice(0, 20).map((b) => ({
         id: b.id,
         auction_id: b.auctionId,
@@ -1374,10 +1378,11 @@ async function saveBundleToSupabase(bundle: AuctionBundle): Promise<void> {
         created_at: b.createdAt,
       }))
     );
+    if (bErr) throw new Error(`Supabase bids error: ${bErr.message}`);
   }
 
   if (bundle.walletTransactions.length > 0) {
-    await sb.from('wallet_transactions').upsert(
+    const { error: wErr } = await sb.from('wallet_transactions').upsert(
       bundle.walletTransactions.slice(0, 20).map((tx) => ({
         id: tx.id,
         auction_id: tx.auctionId,
@@ -1387,5 +1392,6 @@ async function saveBundleToSupabase(bundle: AuctionBundle): Promise<void> {
         created_at: tx.createdAt,
       }))
     );
+    if (wErr) throw new Error(`Supabase wallet tx error: ${wErr.message}`);
   }
 }
