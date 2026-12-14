@@ -123,3 +123,20 @@ create policy "Allow organizer writes wallet_transactions" on public.wallet_tran
 insert into storage.buckets (id, name, public)
 values ('auction-media', 'auction-media', true)
 on conflict (id) do nothing;
+
+-- Explicit role grants for publishable key access
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on all tables in schema public to anon, authenticated;
+alter default privileges in schema public grant select, insert, update, delete on tables to anon, authenticated;
+
+create policy "Public read auction-media"
+  on storage.objects for select
+  using (bucket_id = 'auction-media');
+
+create policy "Public upload auction-media"
+  on storage.objects for insert
+  with check (bucket_id = 'auction-media');
+
+create policy "Public update auction-media"
+  on storage.objects for update
+  using (bucket_id = 'auction-media');

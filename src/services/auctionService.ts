@@ -664,7 +664,34 @@ export const auctionService = {
         updatedAt: now.toISOString(),
       },
     };
-    await persistBundle(updated);
+    if (isSupabaseConfigured) {
+      const sb = getSupabaseClient()!;
+      const prevActiveIds = bundle.players
+        .filter((p) => p.status === 'active' && p.id !== target.id)
+        .map((p) => p.id);
+
+      const ops: PromiseLike<unknown>[] = [
+        sb.from('auctions').update({ status: 'live' }).eq('id', auctionId),
+        sb.from('players').update({ status: 'active' }).eq('id', target.id),
+        sb.from('auction_state').upsert({
+          auction_id: auctionId,
+          current_player_id: target.id,
+          current_bid: target.basePrice,
+          leading_team_id: null,
+          hammer_status: 'bidding',
+          active_category: activeCat ?? null,
+          break_message: null,
+          timer_ends_at: timerEndsAt,
+          updated_at: now.toISOString(),
+        }),
+      ];
+      if (prevActiveIds.length > 0) {
+        ops.push(sb.from('players').update({ status: 'pending' }).in('id', prevActiveIds));
+      }
+      await Promise.all(ops);
+    } else {
+      writeLocalBundle(updated);
+    }
     return updated;
   },
 
@@ -755,7 +782,32 @@ export const auctionService = {
       },
       bidsLog: [bidLog, ...bundle.bidsLog],
     };
-    await persistBundle(updated);
+    if (isSupabaseConfigured) {
+      const sb = getSupabaseClient()!;
+      await Promise.all([
+        sb.from('auction_state').upsert({
+          auction_id: auctionId,
+          current_player_id: currentPlayer.id,
+          current_bid: nextBid,
+          leading_team_id: teamId,
+          hammer_status: 'bidding',
+          active_category: bundle.state.activeCategory ?? null,
+          break_message: null,
+          timer_ends_at: timerEndsAt,
+          updated_at: now.toISOString(),
+        }),
+        sb.from('bids_log').insert({
+          id: bidLog.id,
+          auction_id: bidLog.auctionId,
+          player_id: bidLog.playerId,
+          team_id: bidLog.teamId,
+          amount: bidLog.amount,
+          created_at: bidLog.createdAt,
+        }),
+      ]);
+    } else {
+      writeLocalBundle(updated);
+    }
     return updated;
   },
 
@@ -832,7 +884,45 @@ export const auctionService = {
       },
       walletTransactions: [tx, ...bundle.walletTransactions],
     };
-    await persistBundle(updated);
+    if (isSupabaseConfigured) {
+      const sb = getSupabaseClient()!;
+      const updatedTeam = updated.teams.find((t) => t.id === team.id)!;
+      await Promise.all([
+        sb
+          .from('teams')
+          .update({
+            remaining_purse: updatedTeam.remainingPurse,
+            category_wallets: updatedTeam.categoryWallets ?? {},
+          })
+          .eq('id', team.id),
+        sb
+          .from('players')
+          .update({
+            status: 'sold',
+            sold_price: currentBid,
+            sold_to_team_id: team.id,
+          })
+          .eq('id', player.id),
+        sb
+          .from('auction_state')
+          .update({
+            hammer_status: 'sold',
+            timer_ends_at: null,
+            updated_at: now,
+          })
+          .eq('auction_id', auctionId),
+        sb.from('wallet_transactions').insert({
+          id: tx.id,
+          auction_id: tx.auctionId,
+          team_id: tx.teamId,
+          amount_delta: tx.amountDelta,
+          reason: tx.reason,
+          created_at: tx.createdAt,
+        }),
+      ]);
+    } else {
+      writeLocalBundle(updated);
+    }
     return updated;
   },
 
@@ -857,7 +947,26 @@ export const auctionService = {
         updatedAt: now,
       },
     };
-    await persistBundle(updated);
+    if (isSupabaseConfigured) {
+      const sb = getSupabaseClient()!;
+      await Promise.all([
+        sb
+          .from('players')
+          .update({ status: 'unsold', sold_price: null, sold_to_team_id: null })
+          .eq('id', currentPlayerId),
+        sb
+          .from('auction_state')
+          .update({
+            hammer_status: 'unsold',
+            leading_team_id: null,
+            timer_ends_at: null,
+            updated_at: now,
+          })
+          .eq('auction_id', auctionId),
+      ]);
+    } else {
+      writeLocalBundle(updated);
+    }
     return updated;
   },
 
