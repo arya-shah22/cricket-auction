@@ -1272,48 +1272,82 @@ export function AdminPage() {
 
             {/* RIGHT SIDEBAR: Team Purse & Squad + Recent Activity */}
             <aside className="lg:col-span-3 space-y-4">
-              <div className="broadcast-panel rounded-2xl p-4 space-y-3">
-                <h2 className="text-sm font-bold text-white">Team Purse &amp; Squad</h2>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-xs text-left">
-                    <thead>
-                      <tr className="border-b border-white/10 text-[11px] text-slate-400">
-                        <th className="pb-2">Team</th>
-                        <th className="pb-2 text-right">Purse Left</th>
-                        <th className="pb-2 text-right">Squad</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-white/5 tabular-nums">
-                      {teams.map((t) => {
-                        const count = squadCounts.get(t.id) ?? 0;
-                        return (
-                          <tr key={t.id}>
-                            <td className="py-2.5">
-                              <div className="flex items-center gap-2">
-                                <AvatarBadge
-                                  src={t.logoUrl}
-                                  name={t.shortCode}
-                                  colorHex={t.colorHex}
-                                  size="sm"
-                                />
-                                <span className="font-semibold text-white truncate max-w-[100px]">
-                                  {t.name}
-                                </span>
-                              </div>
-                            </td>
-                            <td className="py-2.5 text-right font-bold text-emerald-400">
-                              {formatCurrency(t.remainingPurse, auction.currencyLabel)}
-                            </td>
-                            <td className="py-2.5 text-right text-slate-300">
-                              {count}/{auction.maxSquadSize}
-                            </td>
+              {(() => {
+                const sidebarCatConfig =
+                  auction.walletMode === 'category'
+                    ? findCategoryConfig(
+                        auction,
+                        currentPlayer ? currentPlayer.categorySet : activeCategory,
+                      )
+                    : undefined;
+                const purseColumnLabel = sidebarCatConfig
+                  ? `${sidebarCatConfig.name} Purse`
+                  : auction.walletMode === 'category'
+                    ? 'Common Purse'
+                    : 'Purse Left';
+                return (
+                  <div className="broadcast-panel rounded-2xl p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="text-sm font-bold text-white">Team Purse &amp; Squad</h2>
+                      {auction.walletMode === 'category' && (
+                        <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-white/5 border border-white/10 text-slate-300">
+                          {sidebarCatConfig ? `${sidebarCatConfig.name} Wallet` : 'Common Wallet'}
+                        </span>
+                      )}
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs text-left">
+                        <thead>
+                          <tr className="border-b border-white/10 text-[11px] text-slate-400">
+                            <th className="pb-2">Team</th>
+                            <th className="pb-2 text-right">{purseColumnLabel}</th>
+                            <th className="pb-2 text-right">Squad</th>
                           </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+                        </thead>
+                        <tbody className="divide-y divide-white/5 tabular-nums">
+                          {teams.map((t) => {
+                            const count = squadCounts.get(t.id) ?? 0;
+                            const displayedPurse = sidebarCatConfig
+                              ? (t.categoryWallets?.[sidebarCatConfig.name]?.remaining ??
+                                sidebarCatConfig.budgetPerTeam)
+                              : t.remainingPurse;
+                            return (
+                              <tr key={t.id}>
+                                <td className="py-2.5">
+                                  <div className="flex items-center gap-2">
+                                    <AvatarBadge
+                                      src={t.logoUrl}
+                                      name={t.shortCode}
+                                      colorHex={t.colorHex}
+                                      size="sm"
+                                    />
+                                    <span className="font-semibold text-white truncate max-w-[100px]">
+                                      {t.name}
+                                    </span>
+                                  </div>
+                                </td>
+                                <td className="py-2.5 text-right">
+                                  <div className="font-bold text-emerald-400">
+                                    {formatCurrency(displayedPurse, auction.currencyLabel)}
+                                  </div>
+                                  {sidebarCatConfig && (
+                                    <div className="text-[10px] text-slate-500">
+                                      Total: {formatCurrency(t.remainingPurse, auction.currencyLabel)}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="py-2.5 text-right text-slate-300">
+                                  {count}/{auction.maxSquadSize}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div className="broadcast-panel rounded-2xl p-4 space-y-3">
                 <div className="flex items-center gap-2">
