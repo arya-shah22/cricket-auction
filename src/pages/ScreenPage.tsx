@@ -83,18 +83,18 @@ export function ScreenPage() {
         logoUrl={auction.logoUrl}
       />
       {/* Minimal Tournament Header */}
-      <header className="max-w-6xl w-full mx-auto flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-4">
-        <div className="flex items-center gap-4">
+      <header className="max-w-6xl w-full mx-auto flex flex-wrap items-center justify-between gap-3 sm:gap-4 border-b border-white/10 pb-3 sm:pb-4">
+        <div className="flex items-center gap-3 sm:gap-4 min-w-0">
           <AvatarBadge src={auction.logoUrl} name={auction.name} colorHex="#ef4444" size="md" />
-          <div>
-            <h1 className="text-xl sm:text-3xl font-black tracking-tight text-white">
+          <div className="min-w-0">
+            <h1 className="text-lg sm:text-3xl font-black tracking-tight text-white truncate">
               {auction.name}
             </h1>
-            <p className="text-xs sm:text-sm text-slate-400">
+            <p className="hidden sm:block text-xs sm:text-sm text-slate-400">
               {auction.tagline || 'Live Player Auction'}
             </p>
             {parseSponsorList(auction.mainSponsors).length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 mt-1">
+              <div className="hidden sm:flex flex-wrap items-center gap-1.5 mt-1">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
                   Main Sponsors:
                 </span>

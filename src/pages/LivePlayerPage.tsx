@@ -8,7 +8,6 @@ import { CountdownBadge } from '../components/CountdownBadge';
 import { PlayerPortrait } from '../components/PlayerPortrait';
 import { RoleBadge } from '../components/RoleBadge';
 import { SoundToggleButton } from '../components/SoundToggleButton';
-import { parseSponsorList } from '../components/SponsorsEditor';
 import { UpcomingAuctionPromo } from '../components/UpcomingAuctionPromo';
 import { formatCurrency } from '../engine/auctionMath';
 import { useAuctionBundle } from '../hooks/useAuctionBundle';
@@ -94,17 +93,14 @@ export function LivePlayerPage() {
               <h1 className="text-sm sm:text-base font-extrabold uppercase truncate text-white">
                 {auction.name}
               </h1>
-              <p className="text-[11px] text-slate-400">
+              <p className="hidden sm:block text-[11px] text-slate-400 truncate">
                 Player Live Bids View (Read-Only)
-                {parseSponsorList(auction.mainSponsors).length > 0
-                  ? ` • Sponsors: ${parseSponsorList(auction.mainSponsors).join(' • ')}`
-                  : ''}
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <SoundToggleButton enabled={soundEnabled} onToggle={setSoundEnabled} />
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold uppercase bg-red-600/20 text-red-300 border border-red-500/40">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold uppercase whitespace-nowrap bg-red-600/20 text-red-300 border border-red-500/40">
               <span className="h-1.5 w-1.5 rounded-full bg-red-400 animate-pulse" />
               {auction.status}
             </span>

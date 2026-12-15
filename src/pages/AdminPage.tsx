@@ -395,7 +395,7 @@ export function AdminPage() {
               <h1 className="text-sm sm:text-base font-extrabold tracking-tight text-white uppercase">
                 {auction.name}
               </h1>
-              <p className="text-[11px] text-slate-400">
+              <p className="hidden sm:block text-[11px] text-slate-400 truncate max-w-lg">
                 {auction.tagline || 'Organizer Console'}
                 {auction.scheduledAt ? ` • ${formatScheduledAt(auction.scheduledAt)}` : ''}
                 {auction.mainSponsors ? ` • Sponsors: ${auction.mainSponsors}` : ''}
