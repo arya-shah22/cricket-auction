@@ -11,7 +11,11 @@ import {
   unlockAudio,
 } from '../utils/soundEffects';
 
-export function useAuctionSounds(bundle: AuctionBundle | null, enabled: boolean): void {
+export function useAuctionSounds(
+  bundle: AuctionBundle | null,
+  enabled: boolean,
+  skipBreakLoop = false
+): void {
   const prevRef = useRef<{
     playerId: string | null;
     currentBid: number;
@@ -51,7 +55,7 @@ export function useAuctionSounds(bundle: AuctionBundle | null, enabled: boolean)
     }
 
     if (hammerStatus === 'break') {
-      startBreakLoop();
+      if (!skipBreakLoop) startBreakLoop();
       return;
     } else {
       stopBreakLoop();
@@ -85,14 +89,14 @@ export function useAuctionSounds(bundle: AuctionBundle | null, enabled: boolean)
     ) {
       playBidSound();
     }
-  }, [bundle, enabled]);
+  }, [bundle, enabled, skipBreakLoop]);
 
   useEffect(() => {
-    if (!enabled || bundle?.state.hammerStatus !== 'break') {
+    if (!enabled || skipBreakLoop || bundle?.state.hammerStatus !== 'break') {
       stopBreakLoop();
     }
     return () => {
       stopBreakLoop();
     };
-  }, [bundle?.state.hammerStatus, enabled]);
+  }, [bundle?.state.hammerStatus, enabled, skipBreakLoop]);
 }

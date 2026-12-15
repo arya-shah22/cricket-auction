@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Howl, Howler } from 'howler';
 
 export type PromoAudioState = 'playing' | 'blocked' | 'muted';
+export type PromoAudioMode = 'upcoming' | 'break';
 
 let sharedAnthem: Howl | null = null;
+let sharedBreak: Howl | null = null;
 let sharedWhoosh: Howl | null = null;
 
 function isAudioContextRunning(): boolean {
@@ -24,6 +26,19 @@ function getAnthem(): Howl | null {
   return sharedAnthem;
 }
 
+function getBreakTrack(): Howl | null {
+  if (typeof window === 'undefined') return null;
+  if (!sharedBreak) {
+    sharedBreak = new Howl({
+      src: ['/sounds/break.wav'],
+      loop: true,
+      volume: 0,
+      preload: true,
+    });
+  }
+  return sharedBreak;
+}
+
 function getWhoosh(): Howl | null {
   if (typeof window === 'undefined') return null;
   if (!sharedWhoosh) {
@@ -37,14 +52,21 @@ function getWhoosh(): Howl | null {
   return sharedWhoosh;
 }
 
+function stopTrack(howl: Howl | null) {
+  if (howl && howl.playing()) {
+    howl.stop();
+  }
+}
+
 /**
- * Manages the looping stadium anthem and scene-change stingers for Upcoming Auction Promo mode,
- * with cross-platform iOS Safari / Android Chrome autoplay unlock handling.
+ * Manages the looping audio track (Stadium Anthem for Upcoming Promo, calm cute loop for Dinner Break)
+ * and scene-change stingers with cross-platform iOS Safari / Android Chrome unlock handling.
  */
 export function usePromoAudio(
   active: boolean,
   soundEnabled: boolean,
-  sceneKey: string | number
+  sceneKey: string | number,
+  mode: PromoAudioMode = 'upcoming'
 ): {
   audioState: PromoAudioState;
   unlockAndPlay: () => void;
@@ -57,10 +79,12 @@ export function usePromoAudio(
 
   const attemptStart = useCallback(async () => {
     if (!active || !soundEnabled) return;
-    const anthem = getAnthem();
-    if (!anthem) return;
+    const target = mode === 'break' ? getBreakTrack() : getAnthem();
+    const other = mode === 'break' ? sharedAnthem : sharedBreak;
+    if (!target) return;
 
     try {
+      stopTrack(other);
       Howler.autoUnlock = true;
       const ctx = Howler.ctx as AudioContext | undefined;
       if (ctx && ctx.state === 'suspended') {
@@ -72,18 +96,19 @@ export function usePromoAudio(
         return;
       }
 
-      if (!anthem.playing()) {
-        anthem.volume(0);
-        anthem.play();
-        anthem.fade(0, 0.52, 750);
+      const targetVol = mode === 'break' ? 0.45 : 0.52;
+      if (!target.playing()) {
+        target.volume(0);
+        target.play();
+        target.fade(0, targetVol, 700);
       } else {
-        anthem.fade(anthem.volume(), 0.52, 350);
+        target.fade(target.volume(), targetVol, 350);
       }
       setAudioState('playing');
     } catch {
       setAudioState('blocked');
     }
-  }, [active, soundEnabled]);
+  }, [active, soundEnabled, mode]);
 
   useEffect(() => {
     if (fadeTimerRef.current !== null) {
@@ -92,27 +117,29 @@ export function usePromoAudio(
     }
 
     if (!active || !soundEnabled) {
-      const anthem = sharedAnthem;
-      if (anthem && anthem.playing()) {
-        anthem.fade(anthem.volume(), 0, 350);
-        fadeTimerRef.current = window.setTimeout(() => {
-          if (sharedAnthem && (!active || !soundEnabled)) {
-            sharedAnthem.stop();
-          }
-        }, 380);
+      for (const track of [sharedAnthem, sharedBreak]) {
+        if (track && track.playing()) {
+          track.fade(track.volume(), 0, 320);
+        }
       }
+      fadeTimerRef.current = window.setTimeout(() => {
+        if (!active || !soundEnabled) {
+          stopTrack(sharedAnthem);
+          stopTrack(sharedBreak);
+        }
+      }, 350);
       setAudioState(soundEnabled ? 'playing' : 'muted');
       return;
     }
 
-    const anthem = getAnthem();
-    if (anthem) {
+    const activeTrack = mode === 'break' ? getBreakTrack() : getAnthem();
+    if (activeTrack) {
       const onPlayError = () => setAudioState('blocked');
       const onUnlock = () => {
         void attemptStart();
       };
-      anthem.on('playerror', onPlayError);
-      anthem.on('unlock', onUnlock);
+      activeTrack.on('playerror', onPlayError);
+      activeTrack.on('unlock', onUnlock);
 
       void attemptStart();
 
@@ -131,31 +158,30 @@ export function usePromoAudio(
       document.addEventListener('visibilitychange', onVisibility);
 
       return () => {
-        anthem.off('playerror', onPlayError);
-        anthem.off('unlock', onUnlock);
+        activeTrack.off('playerror', onPlayError);
+        activeTrack.off('unlock', onUnlock);
         window.removeEventListener('pointerdown', onGesture);
         window.removeEventListener('touchstart', onGesture);
         window.removeEventListener('keydown', onGesture);
         document.removeEventListener('visibilitychange', onVisibility);
       };
     }
-  }, [active, soundEnabled, attemptStart]);
+  }, [active, soundEnabled, mode, attemptStart]);
 
   useEffect(() => {
     return () => {
       if (fadeTimerRef.current !== null) {
         window.clearTimeout(fadeTimerRef.current);
       }
-      if (sharedAnthem && sharedAnthem.playing()) {
-        sharedAnthem.stop();
-      }
+      stopTrack(sharedAnthem);
+      stopTrack(sharedBreak);
     };
   }, []);
 
   useEffect(() => {
     if (prevSceneRef.current === sceneKey) return;
     prevSceneRef.current = sceneKey;
-    if (!active || !soundEnabled || !isAudioContextRunning()) return;
+    if (!active || !soundEnabled || mode === 'break' || !isAudioContextRunning()) return;
     const whoosh = getWhoosh();
     if (!whoosh) return;
     try {
@@ -164,7 +190,7 @@ export function usePromoAudio(
     } catch {
       // ignore prior to unlock
     }
-  }, [active, soundEnabled, sceneKey]);
+  }, [active, soundEnabled, mode, sceneKey]);
 
   const unlockAndPlay = useCallback(() => {
     void attemptStart();

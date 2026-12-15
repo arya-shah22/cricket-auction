@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { Coffee, Gavel, Lock, Sparkles, Trophy } from 'lucide-react';
+import { Gavel, Lock, Sparkles, Trophy } from 'lucide-react';
 import { AvatarBadge } from '../components/AvatarBadge';
 import { BidTimeline } from '../components/BidTimeline';
 import { BroadcastTransition } from '../components/BroadcastTransition';
@@ -22,7 +22,7 @@ export function LivePlayerPage() {
   const { bundle, loading, error } = useAuctionBundle(auctionId);
   const [soundEnabled, setSoundEnabled] = useState(true);
 
-  useAuctionSounds(bundle, soundEnabled);
+  useAuctionSounds(bundle, soundEnabled, true);
 
   if (loading) {
     return (
@@ -64,7 +64,8 @@ export function LivePlayerPage() {
     );
   }
 
-  if (auction.status === 'draft' && !currentPlayer && state.hammerStatus !== 'break') {
+  const isBreakScreen = !currentPlayer && state.hammerStatus === 'break';
+  if (isBreakScreen || (auction.status === 'draft' && !currentPlayer)) {
     return (
       <UpcomingAuctionPromo
         auction={auction}
@@ -73,6 +74,8 @@ export function LivePlayerPage() {
         soundEnabled={soundEnabled}
         onToggleSound={setSoundEnabled}
         variant="mobile"
+        mode={isBreakScreen ? 'break' : 'upcoming'}
+        breakMessage={state.breakMessage}
       />
     );
   }
@@ -110,29 +113,14 @@ export function LivePlayerPage() {
 
       <main className="flex-1 max-w-2xl w-full mx-auto px-4 py-6 space-y-4">
         {!currentPlayer ? (
-          state.hammerStatus === 'break' ? (
-            <div className="broadcast-panel-crimson rounded-2xl p-8 text-center space-y-3">
-              <Coffee className="w-12 h-12 text-amber-400 mx-auto" />
-              <div className="inline-block px-3 py-1 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[11px] font-extrabold uppercase tracking-wider">
-                Auction Paused
-              </div>
-              <h2 className="text-2xl font-black text-white">
-                {state.breakMessage || 'Dinner Break'}
-              </h2>
-              <p className="text-sm text-slate-300">
-                The auction is currently on a break and will resume shortly.
-              </p>
-            </div>
-          ) : (
-            <div className="broadcast-panel rounded-2xl p-8 text-center space-y-3">
-              <Trophy className="w-12 h-12 text-red-400 mx-auto" />
-              <h2 className="text-xl font-bold">Waiting for Next Player</h2>
-              <p className="text-sm text-slate-400">
-                Live bids will appear here automatically as soon as the auctioneer brings the next
-                player on the block.
-              </p>
-            </div>
-          )
+          <div className="broadcast-panel rounded-2xl p-8 text-center space-y-3">
+            <Trophy className="w-12 h-12 text-red-400 mx-auto" />
+            <h2 className="text-xl font-bold">Waiting for Next Player</h2>
+            <p className="text-sm text-slate-400">
+              Live bids will appear here automatically as soon as the auctioneer brings the next
+              player on the block.
+            </p>
+          </div>
         ) : (
           <>
             {state.hammerStatus === 'sold' && leadingTeam && (

@@ -1,9 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, animate, motion } from 'motion/react';
-import { Award, Calendar, Radio, Shield, Sparkles, Trophy, UserCheck, Users, Volume2 } from 'lucide-react';
+import {
+  Award,
+  Calendar,
+  Coffee,
+  Radio,
+  Shield,
+  Sparkles,
+  Trophy,
+  UserCheck,
+  Users,
+  Volume2,
+} from 'lucide-react';
 import type { Auction, Player, Team } from '../engine/types';
 import { formatScheduledAt, getInitials } from '../engine/auctionMath';
-import { usePromoAudio } from '../utils/promoAudio';
+import { type PromoAudioMode, usePromoAudio } from '../utils/promoAudio';
 import { SoundToggleButton } from './SoundToggleButton';
 import { parseSponsorList } from './SponsorsEditor';
 
@@ -14,6 +25,8 @@ interface UpcomingAuctionPromoProps {
   soundEnabled: boolean;
   onToggleSound: (next: boolean) => void;
   variant?: 'screen' | 'mobile';
+  mode?: PromoAudioMode;
+  breakMessage?: string | null;
 }
 
 type SceneId = 'intro' | 'sponsors' | 'teams-carousel' | 'teams-grid' | 'stakes' | 'finale';
@@ -111,6 +124,8 @@ export function UpcomingAuctionPromo({
   soundEnabled,
   onToggleSound,
   variant = 'screen',
+  mode = 'upcoming',
+  breakMessage,
 }: UpcomingAuctionPromoProps) {
   const sponsors = useMemo(() => parseSponsorList(auction.mainSponsors), [auction.mainSponsors]);
   const scheduledDisplay = useMemo(
@@ -118,6 +133,8 @@ export function UpcomingAuctionPromo({
     [auction.scheduledAt]
   );
   const isMobile = variant === 'mobile';
+  const isBreak = mode === 'break';
+  const breakLabel = breakMessage?.trim() || 'Dinner Break';
 
   const scenes = useMemo<SceneItem[]>(() => {
     const list: SceneItem[] = [{ id: 'intro', durationMs: 5000 }];
@@ -184,7 +201,7 @@ export function UpcomingAuctionPromo({
       ? `${cycleCount}-team-${safeTeamIdx}`
       : `${cycleCount}-${activeScene.id}`;
 
-  const { audioState, unlockAndPlay } = usePromoAudio(true, soundEnabled, audioTriggerKey);
+  const { audioState, unlockAndPlay } = usePromoAudio(true, soundEnabled, audioTriggerKey, mode);
 
   return (
     <div
@@ -276,7 +293,7 @@ export function UpcomingAuctionPromo({
               {auction.name}
             </div>
             <div className="text-[10px] sm:text-xs text-amber-300/90 font-semibold uppercase tracking-widest truncate">
-              Official Auction Broadcast
+              {isBreak ? `${breakLabel} • Resuming Shortly` : 'Official Auction Broadcast'}
             </div>
           </div>
         </div>
@@ -285,7 +302,7 @@ export function UpcomingAuctionPromo({
           {soundEnabled && audioState === 'playing' && (
             <div
               className="hidden sm:flex items-end gap-0.5 h-5 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30"
-              title="Stadium Audio Playing"
+              title={isBreak ? 'Break Music Playing' : 'Stadium Audio Playing'}
             >
               {[0.45, 1, 0.6, 0.9, 0.5].map((peak, i) => (
                 <motion.span
@@ -308,9 +325,13 @@ export function UpcomingAuctionPromo({
               if (next) unlockAndPlay();
             }}
           />
-          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-extrabold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-500/40">
-            <Radio className="w-3.5 h-3.5 animate-pulse" />
-            Upcoming
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-extrabold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-500/40 whitespace-nowrap">
+            {isBreak ? (
+              <Coffee className="w-3.5 h-3.5" />
+            ) : (
+              <Radio className="w-3.5 h-3.5 animate-pulse" />
+            )}
+            {isBreak ? breakLabel : 'Upcoming'}
           </span>
         </div>
       </header>
@@ -341,8 +362,17 @@ export function UpcomingAuctionPromo({
                 transition={{ delay: 0.12, type: 'spring', stiffness: 180, damping: 16 }}
                 className="inline-flex items-center gap-2 px-5 py-1.5 rounded-full bg-gradient-to-r from-red-600/35 via-red-500/25 to-amber-500/25 border border-red-400/50 text-red-100 text-xs sm:text-sm font-black uppercase tracking-[0.26em] shadow-lg shadow-red-600/20"
               >
-                <span className="h-2 w-2 rounded-full bg-red-400 animate-ping" />
-                {scheduledDisplay ? 'Upcoming Live Auction' : 'Live Auction Today'}
+                {isBreak ? (
+                  <>
+                    <Coffee className="w-4 h-4 text-amber-300 shrink-0" />
+                    <span>{breakLabel} • Auction Paused</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="h-2 w-2 rounded-full bg-red-400 animate-ping" />
+                    <span>{scheduledDisplay ? 'Upcoming Live Auction' : 'Live Auction Today'}</span>
+                  </>
+                )}
               </motion.div>
 
               <div className="relative flex items-center justify-center py-2">
@@ -410,16 +440,28 @@ export function UpcomingAuctionPromo({
                   {auction.tagline || 'Mega Player Auction'}
                 </motion.p>
 
-                {scheduledDisplay && (
+                {isBreak ? (
                   <motion.div
                     initial={{ opacity: 0, y: 14, scale: 0.92 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     transition={{ delay: 0.94, type: 'spring', stiffness: 165, damping: 16 }}
                     className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-amber-500/15 border border-amber-400/45 text-amber-200 text-xs sm:text-base font-extrabold uppercase tracking-wider shadow-lg shadow-amber-500/15"
                   >
-                    <Calendar className="w-4 h-4 text-amber-300 shrink-0" />
-                    <span>{scheduledDisplay}</span>
+                    <Coffee className="w-4 h-4 text-amber-300 shrink-0" />
+                    <span>{breakLabel} — Live Bidding Resumes Shortly</span>
                   </motion.div>
+                ) : (
+                  scheduledDisplay && (
+                    <motion.div
+                      initial={{ opacity: 0, y: 14, scale: 0.92 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      transition={{ delay: 0.94, type: 'spring', stiffness: 165, damping: 16 }}
+                      className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-amber-500/15 border border-amber-400/45 text-amber-200 text-xs sm:text-base font-extrabold uppercase tracking-wider shadow-lg shadow-amber-500/15"
+                    >
+                      <Calendar className="w-4 h-4 text-amber-300 shrink-0" />
+                      <span>{scheduledDisplay}</span>
+                    </motion.div>
+                  )
                 )}
               </div>
             </motion.section>
@@ -850,19 +892,31 @@ export function UpcomingAuctionPromo({
                   transition={{ delay: 0.16, duration: 0.55 }}
                   className="text-3xl sm:text-5xl lg:text-6xl font-black uppercase bg-gradient-to-r from-white via-amber-100 to-amber-300 bg-clip-text text-transparent"
                 >
-                  Auction Starting Soon
+                  {isBreak ? breakLabel : 'Auction Starting Soon'}
                 </motion.h2>
 
-                {scheduledDisplay && (
+                {isBreak ? (
                   <motion.div
                     initial={{ opacity: 0, scale: 0.9 }}
                     animate={{ opacity: 1, scale: 1 }}
                     transition={{ delay: 0.26, type: 'spring', stiffness: 170, damping: 15 }}
-                    className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-red-600/25 border border-amber-400/50 text-amber-200 text-sm sm:text-lg font-extrabold uppercase tracking-wider shadow-lg shadow-red-600/20"
+                    className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-200 text-sm sm:text-lg font-extrabold uppercase tracking-wider shadow-lg shadow-amber-500/20"
                   >
-                    <Calendar className="w-4 h-4 sm:w-5 sm:h-5 text-amber-300 shrink-0" />
-                    <span>{scheduledDisplay}</span>
+                    <Coffee className="w-4 h-4 sm:w-5 sm:h-5 text-amber-300 shrink-0" />
+                    <span>Auction Will Resume Shortly</span>
                   </motion.div>
+                ) : (
+                  scheduledDisplay && (
+                    <motion.div
+                      initial={{ opacity: 0, scale: 0.9 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      transition={{ delay: 0.26, type: 'spring', stiffness: 170, damping: 15 }}
+                      className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-red-600/25 border border-amber-400/50 text-amber-200 text-sm sm:text-lg font-extrabold uppercase tracking-wider shadow-lg shadow-red-600/20"
+                    >
+                      <Calendar className="w-4 h-4 sm:w-5 sm:h-5 text-amber-300 shrink-0" />
+                      <span>{scheduledDisplay}</span>
+                    </motion.div>
+                  )
                 )}
 
                 <motion.p
@@ -871,8 +925,9 @@ export function UpcomingAuctionPromo({
                   transition={{ delay: 0.36 }}
                   className="text-sm sm:text-lg text-slate-300 max-w-xl mx-auto"
                 >
-                  Get your strategy and paddles ready. Live bidding begins on this screen any
-                  moment!
+                  {isBreak
+                    ? "We're currently on a short break. Stay tuned — live bidding resumes on this screen soon!"
+                    : 'Get your strategy and paddles ready. Live bidding begins on this screen any moment!'}
                 </motion.p>
               </div>
             </motion.section>
@@ -899,7 +954,7 @@ export function UpcomingAuctionPromo({
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-amber-500 text-slate-950 font-extrabold text-xs sm:text-sm shadow-lg shadow-amber-500/30 cursor-pointer animate-pulse"
               >
                 <Volume2 className="w-4 h-4" />
-                Tap Anywhere for Stadium Music
+                {isBreak ? 'Tap Anywhere for Break Music' : 'Tap Anywhere for Stadium Music'}
               </button>
             </motion.div>
           )}
