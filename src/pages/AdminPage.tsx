@@ -92,13 +92,11 @@ export function AdminPage() {
   const [pName, setPName] = useState('');
   const [pRole, setPRole] = useState<PlayerRole>('Batsman');
   const [pSet, setPSet] = useState('Gold');
-  const [pBase, setPBase] = useState(300);
   const [pPhotoUrl, setPPhotoUrl] = useState<string | null>(null);
   const [editingPlayerId, setEditingPlayerId] = useState<string | null>(null);
   const [editPName, setEditPName] = useState('');
   const [editPRole, setEditPRole] = useState<PlayerRole>('Batsman');
   const [editPSet, setEditPSet] = useState('');
-  const [editPBase, setEditPBase] = useState(0);
   const [editPPhotoUrl, setEditPPhotoUrl] = useState<string | null>(null);
   const [excelPreview, setExcelPreview] = useState<ExcelParseResult | null>(null);
 
@@ -357,13 +355,14 @@ export function AdminPage() {
   const handleAddPlayer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!pName.trim()) return;
+    const groupBase = findCategoryConfig(auction, pSet)?.lowestBasePrice ?? 0;
     await handleAction(
       () =>
         auctionService.upsertPlayer(auction.id, {
           name: pName,
           role: pRole,
           categorySet: pSet,
-          basePrice: Number(pBase),
+          basePrice: groupBase,
           photoUrl: pPhotoUrl,
           stats: {},
         }),
@@ -1713,7 +1712,7 @@ export function AdminPage() {
 
             <form
               onSubmit={handleAddPlayer}
-              className="broadcast-panel rounded-2xl p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end"
+              className="broadcast-panel rounded-2xl p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end"
             >
               <div>
                 <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
@@ -1749,19 +1748,7 @@ export function AdminPage() {
                 <input
                   value={pSet}
                   onChange={(e) => setPSet(e.target.value)}
-                  placeholder="Set (e.g. Platinum)"
-                  className="w-full rounded-lg bg-[#070a10] border border-white/15 px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
-                  Base Price ({auction.currencyLabel})
-                </label>
-                <input
-                  type="number"
-                  value={pBase}
-                  onChange={(e) => setPBase(Number(e.target.value))}
-                  placeholder="Base Price"
+                  placeholder="Set (e.g. A, B, C)"
                   className="w-full rounded-lg bg-[#070a10] border border-white/15 px-3 py-2 text-sm"
                 />
               </div>
@@ -1932,7 +1919,6 @@ export function AdminPage() {
                               setEditPName(p.name);
                               setEditPRole(p.role);
                               setEditPSet(p.categorySet);
-                              setEditPBase(p.basePrice);
                               setEditPPhotoUrl(p.photoUrl);
                             }
                           }}
@@ -1959,14 +1945,17 @@ export function AdminPage() {
                         onSubmit={async (e) => {
                           e.preventDefault();
                           if (!editPName.trim()) return;
+                          const targetSet = editPSet.trim() || 'General';
+                          const groupBase =
+                            findCategoryConfig(auction, targetSet)?.lowestBasePrice ?? p.basePrice;
                           await handleAction(
                             () =>
                               auctionService.upsertPlayer(auction.id, {
                                 id: p.id,
                                 name: editPName.trim(),
                                 role: editPRole,
-                                categorySet: editPSet.trim() || 'General',
-                                basePrice: Number(editPBase),
+                                categorySet: targetSet,
+                                basePrice: groupBase,
                                 photoUrl: editPPhotoUrl,
                                 stats: p.stats,
                               }),
@@ -1974,7 +1963,7 @@ export function AdminPage() {
                           );
                           setEditingPlayerId(null);
                         }}
-                        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2 pt-2 border-t border-white/10"
+                        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 pt-2 border-t border-white/10"
                       >
                         <input
                           required
@@ -1997,13 +1986,6 @@ export function AdminPage() {
                           value={editPSet}
                           onChange={(e) => setEditPSet(e.target.value)}
                           placeholder="Category"
-                          className="rounded-lg bg-[#070a10] border border-white/15 px-2.5 py-1.5 text-xs"
-                        />
-                        <input
-                          type="number"
-                          value={editPBase}
-                          onChange={(e) => setEditPBase(Number(e.target.value))}
-                          placeholder="Base Price"
                           className="rounded-lg bg-[#070a10] border border-white/15 px-2.5 py-1.5 text-xs"
                         />
                         <label className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#070a10] border border-white/15 px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-white/5 cursor-pointer">
@@ -2212,9 +2194,10 @@ export function AdminPage() {
 
               {(editCatConfigs ?? auction.categoryConfigs ?? []).length > 0 && (
                 <div className="space-y-2">
-                  <div className="hidden sm:grid sm:grid-cols-5 gap-2 px-3 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  <div className="hidden sm:grid sm:grid-cols-6 gap-2 px-3 text-[11px] font-bold uppercase tracking-wider text-slate-400">
                     <span>Category Name</span>
                     <span>Budget / Team</span>
+                    <span>Base Price</span>
                     <span>Min Players</span>
                     <span>Max Players</span>
                     <span className="text-right">Action</span>
@@ -2222,7 +2205,7 @@ export function AdminPage() {
                   {(editCatConfigs ?? auction.categoryConfigs ?? []).map((cfg, idx) => (
                     <div
                       key={idx}
-                      className="grid grid-cols-2 sm:grid-cols-5 gap-2 items-center rounded-xl bg-[#070a10] border border-white/10 p-3 text-xs"
+                      className="grid grid-cols-2 sm:grid-cols-6 gap-2 items-center rounded-xl bg-[#070a10] border border-white/10 p-3 text-xs"
                     >
                       <div>
                         <span className="sm:hidden block text-[10px] text-slate-400 mb-0.5">
@@ -2252,6 +2235,22 @@ export function AdminPage() {
                             setEditCatConfigs(list);
                           }}
                           placeholder="Budget/Team"
+                          className="w-full rounded bg-slate-900 border border-white/15 px-2 py-1.5"
+                        />
+                      </div>
+                      <div>
+                        <span className="sm:hidden block text-[10px] text-slate-400 mb-0.5">
+                          Base Price
+                        </span>
+                        <input
+                          type="number"
+                          value={cfg.lowestBasePrice}
+                          onChange={(e) => {
+                            const list = [...(editCatConfigs ?? auction.categoryConfigs ?? [])];
+                            list[idx] = { ...cfg, lowestBasePrice: Number(e.target.value) };
+                            setEditCatConfigs(list);
+                          }}
+                          placeholder="Base Price"
                           className="w-full rounded bg-slate-900 border border-white/15 px-2 py-1.5"
                         />
                       </div>

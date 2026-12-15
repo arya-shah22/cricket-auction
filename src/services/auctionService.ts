@@ -337,6 +337,26 @@ export const auctionService = {
       };
     });
 
+    const catPriceMap = new Map(
+      settings.categoryConfigs.map((c) => [c.name.trim().toLowerCase(), c.lowestBasePrice])
+    );
+
+    const players = bundle.players.map((p) => {
+      if (p.status === 'sold') return p;
+      const baseCat = p.categorySet.replace(/\s*\(Accelerated\)\s*$/i, '').trim().toLowerCase();
+      const groupBase = catPriceMap.get(baseCat);
+      if (groupBase === undefined || groupBase < 0) return p;
+      return { ...p, basePrice: groupBase };
+    });
+
+    const currentPlayer = bundle.state.currentPlayerId
+      ? players.find((p) => p.id === bundle.state.currentPlayerId)
+      : undefined;
+    const nextBid =
+      currentPlayer && bundle.state.hammerStatus === 'bidding' && !bundle.state.leadingTeamId
+        ? currentPlayer.basePrice
+        : bundle.state.currentBid;
+
     const updated: AuctionBundle = {
       ...bundle,
       auction: {
@@ -346,8 +366,10 @@ export const auctionService = {
         categoryConfigs: settings.categoryConfigs,
       },
       teams,
+      players,
       state: {
         ...bundle.state,
+        currentBid: nextBid,
         activeCategory:
           bundle.state.activeCategory ?? settings.categoryConfigs[0]?.name ?? null,
       },
@@ -544,13 +566,16 @@ export const auctionService = {
 
     const newPlayers: Player[] = inputs.map((p) => {
       maxOrder += 1;
+      const catCfg = findCategoryConfig(bundle.auction, p.categorySet);
+      const resolvedBase =
+        catCfg && catCfg.lowestBasePrice > 0 ? catCfg.lowestBasePrice : p.basePrice;
       return {
         id: uid('pl'),
         auctionId,
         name: p.name,
         role: p.role,
         categorySet: p.categorySet,
-        basePrice: p.basePrice,
+        basePrice: resolvedBase,
         photoUrl: p.photoUrl,
         stats: p.stats,
         status: 'pending',
@@ -577,13 +602,17 @@ export const auctionService = {
       ? bundle.players.find((p) => p.id === input.id)
       : undefined;
 
+    const catCfg = findCategoryConfig(bundle.auction, input.categorySet);
+    const resolvedBase =
+      catCfg && catCfg.lowestBasePrice > 0 ? catCfg.lowestBasePrice : input.basePrice;
+
     const player: Player = existing
       ? {
           ...existing,
           name: input.name,
           role: input.role,
           categorySet: input.categorySet,
-          basePrice: input.basePrice,
+          basePrice: resolvedBase,
           photoUrl: input.photoUrl,
           stats: input.stats,
         }
@@ -593,7 +622,7 @@ export const auctionService = {
           name: input.name,
           role: input.role,
           categorySet: input.categorySet,
-          basePrice: input.basePrice,
+          basePrice: resolvedBase,
           photoUrl: input.photoUrl,
           stats: input.stats,
           status: 'pending',
