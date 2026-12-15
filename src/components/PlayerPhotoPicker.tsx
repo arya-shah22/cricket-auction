@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Camera, RefreshCw, Upload, X } from 'lucide-react';
+import { Camera, Crop, Maximize2, RefreshCw, Upload, X } from 'lucide-react';
+import {
+  type CropDragHandle,
+  type CropRect,
+  DEFAULT_CROP_RECT,
+  FULL_CROP_RECT,
+  applyCropDrag,
+  cropRectToPixels,
+} from '../utils/cropMath';
 
 interface PlayerPhotoPickerProps {
   photoUrl: string | null;
@@ -14,10 +22,47 @@ function isTouchCameraDevice(): boolean {
   return window.matchMedia('(pointer: coarse)').matches;
 }
 
+const CORNER_HANDLES: {
+  handle: Exclude<CropDragHandle, 'move'>;
+  label: string;
+  posClass: string;
+  bracketClass: string;
+  cursorClass: string;
+}[] = [
+  {
+    handle: 'nw',
+    label: 'Drag top-left corner',
+    posClass: '-top-4 -left-4',
+    bracketClass: 'top-3 left-3 border-t-[3px] border-l-[3px] rounded-tl-sm',
+    cursorClass: 'cursor-nwse-resize',
+  },
+  {
+    handle: 'ne',
+    label: 'Drag top-right corner',
+    posClass: '-top-4 -right-4',
+    bracketClass: 'top-3 right-3 border-t-[3px] border-r-[3px] rounded-tr-sm',
+    cursorClass: 'cursor-nesw-resize',
+  },
+  {
+    handle: 'sw',
+    label: 'Drag bottom-left corner',
+    posClass: '-bottom-4 -left-4',
+    bracketClass: 'bottom-3 left-3 border-b-[3px] border-l-[3px] rounded-bl-sm',
+    cursorClass: 'cursor-nesw-resize',
+  },
+  {
+    handle: 'se',
+    label: 'Drag bottom-right corner',
+    posClass: '-bottom-4 -right-4',
+    bracketClass: 'bottom-3 right-3 border-b-[3px] border-r-[3px] rounded-br-sm',
+    cursorClass: 'cursor-nwse-resize',
+  },
+];
+
 /**
- * Dual-mode player photo picker supporting gallery/file upload plus direct camera capture.
- * Uses in-app WebRTC camera preview whenever available so mobile browsers (Android/iOS)
- * never background-kill the tab while opening an external camera app.
+ * Dual-mode player photo picker supporting gallery upload, direct camera capture
+ * (in-app WebRTC modal so mobile browsers never kill the background tab),
+ * and interactive 4-corner drag cropping before upload.
  */
 export function PlayerPhotoPicker({
   photoUrl,
@@ -29,15 +74,54 @@ export function PlayerPhotoPicker({
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const cropImgRef = useRef<HTMLImageElement | null>(null);
+  const sourceUrlRef = useRef<string | null>(null);
+  const dragRef = useRef<{
+    handle: CropDragHandle;
+    startX: number;
+    startY: number;
+    startBox: CropRect;
+    imgWidth: number;
+    imgHeight: number;
+  } | null>(null);
 
-  const [cameraOpen, setCameraOpen] = useState(false);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [modalSource, setModalSource] = useState<'camera' | 'file'>('camera');
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>(() =>
     isTouchCameraDevice() ? 'environment' : 'user'
   );
-  const [capturedPreview, setCapturedPreview] = useState<string | null>(null);
-  const [capturedBlob, setCapturedBlob] = useState<Blob | null>(null);
+  const [sourceUrl, setSourceUrl] = useState<string | null>(null);
+  const [showingCropper, setShowingCropper] = useState(false);
+  const [cropRect, setCropRect] = useState<CropRect>(DEFAULT_CROP_RECT);
+  const [confirmedSourceUrl, setConfirmedSourceUrl] = useState<string | null>(null);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [startingCamera, setStartingCamera] = useState(false);
+
+  const replaceSourceUrl = useCallback((nextUrl: string | null) => {
+    const prev = sourceUrlRef.current;
+    if (prev && prev !== nextUrl) {
+      URL.revokeObjectURL(prev);
+    }
+    sourceUrlRef.current = nextUrl;
+    setSourceUrl(nextUrl);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (sourceUrlRef.current) {
+        URL.revokeObjectURL(sourceUrlRef.current);
+        sourceUrlRef.current = null;
+      }
+    };
+  }, []);
+
+  // Reset cached original photo URL when parent clears photoUrl (e.g. after Add Player submit)
+  useEffect(() => {
+    if (!photoUrl && !modalOpen && confirmedSourceUrl) {
+      setConfirmedSourceUrl(null);
+      replaceSourceUrl(null);
+    }
+  }, [photoUrl, modalOpen, confirmedSourceUrl, replaceSourceUrl]);
 
   const stopStream = useCallback(() => {
     if (streamRef.current) {
@@ -93,39 +177,47 @@ export function PlayerPhotoPicker({
   );
 
   useEffect(() => {
-    if (!cameraOpen || capturedPreview) {
-      if (!cameraOpen) stopStream();
+    if (!modalOpen || modalSource !== 'camera' || showingCropper) {
+      if (!modalOpen || modalSource !== 'camera') stopStream();
       return;
     }
     void startWebcam(facingMode);
     return () => {
       stopStream();
     };
-  }, [cameraOpen, facingMode, capturedPreview, startWebcam, stopStream]);
+  }, [modalOpen, modalSource, facingMode, showingCropper, startWebcam, stopStream]);
 
   const closeModal = () => {
     stopStream();
-    if (capturedPreview) URL.revokeObjectURL(capturedPreview);
-    setCapturedPreview(null);
-    setCapturedBlob(null);
+    setShowingCropper(false);
     setCameraError(null);
-    setCameraOpen(false);
+    setModalOpen(false);
+  };
+
+  const openCropForFile = (file: File | undefined) => {
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    replaceSourceUrl(url);
+    setModalSource('file');
+    setCropRect(DEFAULT_CROP_RECT);
+    setShowingCropper(true);
+    setCameraError(null);
+    setModalOpen(true);
   };
 
   const handleCameraClick = () => {
     if (uploading) return;
-    // Prefer in-browser getUserMedia so Android Chrome / iOS Safari never suspend & kill the tab
     if (
       typeof navigator !== 'undefined' &&
       typeof navigator.mediaDevices?.getUserMedia === 'function'
     ) {
       setFacingMode(isTouchCameraDevice() ? 'environment' : 'user');
-      setCapturedPreview(null);
-      setCapturedBlob(null);
-      setCameraOpen(true);
+      setModalSource('camera');
+      setShowingCropper(false);
+      setCameraError(null);
+      setModalOpen(true);
       return;
     }
-    // Fallback on insecure HTTP LAN URLs where getUserMedia is unavailable
     cameraInputRef.current?.click();
   };
 
@@ -146,53 +238,118 @@ export function PlayerPhotoPicker({
       (blob) => {
         if (!blob) return;
         const url = URL.createObjectURL(blob);
-        setCapturedBlob(blob);
-        setCapturedPreview(url);
+        replaceSourceUrl(url);
+        setCropRect(DEFAULT_CROP_RECT);
+        setShowingCropper(true);
       },
       'image/jpeg',
-      0.9
+      0.92
     );
   };
 
-  const handleConfirmCaptured = () => {
-    if (!capturedBlob) return;
-    const file = new File([capturedBlob], `camera-${Date.now()}.jpg`, {
-      type: 'image/jpeg',
-      lastModified: Date.now(),
-    });
-    closeModal();
-    onSelectFile(file);
+  const startCropDrag = (handle: CropDragHandle, e: React.PointerEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const img = cropImgRef.current;
+    if (!img) return;
+    const rect = img.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    dragRef.current = {
+      handle,
+      startX: e.clientX,
+      startY: e.clientY,
+      startBox: cropRect,
+      imgWidth: rect.width,
+      imgHeight: rect.height,
+    };
+  };
+
+  const handleCropPointerMove = (e: React.PointerEvent) => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    e.preventDefault();
+    const dx = (e.clientX - drag.startX) / drag.imgWidth;
+    const dy = (e.clientY - drag.startY) / drag.imgHeight;
+    setCropRect(applyCropDrag(drag.startBox, drag.handle, dx, dy));
+  };
+
+  const handleCropPointerEnd = (e: React.PointerEvent) => {
+    if (!dragRef.current) return;
+    dragRef.current = null;
+    try {
+      (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore if already released
+    }
+  };
+
+  const handleConfirmCropped = () => {
+    const img = cropImgRef.current;
+    if (!img || !img.naturalWidth || !img.naturalHeight) return;
+
+    const { sx, sy, sw, sh } = cropRectToPixels(cropRect, img.naturalWidth, img.naturalHeight);
+    const canvas = document.createElement('canvas');
+    canvas.width = sw;
+    canvas.height = sh;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) return;
+        const file = new File([blob], `player-${Date.now()}.jpg`, {
+          type: 'image/jpeg',
+          lastModified: Date.now(),
+        });
+        setConfirmedSourceUrl(sourceUrlRef.current);
+        closeModal();
+        onSelectFile(file);
+      },
+      'image/jpeg',
+      0.92
+    );
   };
 
   const heightCls = compact ? 'py-1.5 text-xs' : 'h-[38px] py-2 text-xs';
   const bgCls = 'bg-[#070a10] border border-white/15 hover:bg-white/5';
 
   const modalContent =
-    cameraOpen && typeof document !== 'undefined'
+    modalOpen && typeof document !== 'undefined'
       ? createPortal(
           <div
-            className="fixed inset-0 z-[100] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
+            className="fixed inset-0 z-[100] bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
             role="dialog"
             aria-modal="true"
-            aria-label="Capture Player Photo"
+            aria-label={showingCropper ? 'Crop Player Photo' : 'Capture Player Photo'}
           >
             <div className="w-full max-w-md rounded-2xl bg-[#0b101b] border border-white/15 p-4 space-y-3 shadow-2xl">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-sm font-bold text-white">
-                  <Camera className="w-4 h-4 text-amber-400" />
-                  Capture Player Photo
+                  {showingCropper ? (
+                    <>
+                      <Crop className="w-4 h-4 text-amber-400" />
+                      <span>Crop Photo (Drag 4 Corners)</span>
+                    </>
+                  ) : (
+                    <>
+                      <Camera className="w-4 h-4 text-amber-400" />
+                      <span>Capture Player Photo</span>
+                    </>
+                  )}
                 </div>
                 <button
                   type="button"
                   onClick={closeModal}
-                  aria-label="Close camera"
+                  aria-label="Close modal"
                   className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              <div className="relative aspect-[4/3] w-full rounded-xl overflow-hidden bg-black border border-white/10 flex items-center justify-center">
+              <div className="relative w-full min-h-[240px] max-h-[60vh] rounded-xl overflow-hidden bg-black border border-white/10 flex items-center justify-center">
                 {cameraError ? (
                   <div className="p-4 text-center space-y-3">
                     <p className="text-xs text-red-300">{cameraError}</p>
@@ -219,12 +376,54 @@ export function PlayerPhotoPicker({
                       </button>
                     </div>
                   </div>
-                ) : capturedPreview ? (
-                  <img
-                    src={capturedPreview}
-                    alt="Captured player"
-                    className="w-full h-full object-cover"
-                  />
+                ) : showingCropper && sourceUrl ? (
+                  <div className="relative inline-block max-w-full max-h-[58vh] overflow-hidden select-none touch-none">
+                    <img
+                      ref={cropImgRef}
+                      src={sourceUrl}
+                      alt="Crop preview"
+                      draggable={false}
+                      className="block max-w-full max-h-[58vh] w-auto h-auto pointer-events-none select-none"
+                    />
+                    <div
+                      style={{
+                        left: `${cropRect.left * 100}%`,
+                        top: `${cropRect.top * 100}%`,
+                        width: `${(cropRect.right - cropRect.left) * 100}%`,
+                        height: `${(cropRect.bottom - cropRect.top) * 100}%`,
+                        boxShadow: '0 0 0 9999px rgba(0, 0, 0, 0.65)',
+                      }}
+                      onPointerDown={(e) => startCropDrag('move', e)}
+                      onPointerMove={handleCropPointerMove}
+                      onPointerUp={handleCropPointerEnd}
+                      onPointerCancel={handleCropPointerEnd}
+                      className="absolute border-2 border-amber-400 cursor-move touch-none"
+                    >
+                      <span className="pointer-events-none absolute inset-y-0 left-1/3 border-l border-white/20" />
+                      <span className="pointer-events-none absolute inset-y-0 left-2/3 border-l border-white/20" />
+                      <span className="pointer-events-none absolute inset-x-0 top-1/3 border-t border-white/20" />
+                      <span className="pointer-events-none absolute inset-x-0 top-2/3 border-t border-white/20" />
+
+                      {CORNER_HANDLES.map((c) => (
+                        <div
+                          key={c.handle}
+                          role="slider"
+                          aria-label={c.label}
+                          aria-valuenow={Math.round(cropRect.right * 100)}
+                          tabIndex={0}
+                          onPointerDown={(e) => startCropDrag(c.handle, e)}
+                          onPointerMove={handleCropPointerMove}
+                          onPointerUp={handleCropPointerEnd}
+                          onPointerCancel={handleCropPointerEnd}
+                          className={`absolute w-11 h-11 ${c.posClass} ${c.cursorClass} touch-none z-10`}
+                        >
+                          <span
+                            className={`absolute w-4 h-4 border-white ${c.bracketClass} drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]`}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
                 ) : (
                   <>
                     <video
@@ -233,7 +432,7 @@ export function PlayerPhotoPicker({
                       playsInline
                       muted
                       onLoadedMetadata={() => void videoRef.current?.play().catch(() => {})}
-                      className="w-full h-full object-cover"
+                      className="w-full h-full max-h-[58vh] object-cover"
                     />
                     {startingCamera && (
                       <span className="absolute text-xs text-slate-300 bg-black/60 px-3 py-1.5 rounded-full">
@@ -246,25 +445,31 @@ export function PlayerPhotoPicker({
 
               {!cameraError && (
                 <div className="flex items-center justify-between gap-2">
-                  {capturedPreview ? (
+                  {showingCropper ? (
                     <>
+                      {modalSource === 'camera' && (
+                        <button
+                          type="button"
+                          onClick={() => setShowingCropper(false)}
+                          className="px-3 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-white cursor-pointer"
+                        >
+                          Retake
+                        </button>
+                      )}
                       <button
                         type="button"
-                        onClick={() => {
-                          URL.revokeObjectURL(capturedPreview);
-                          setCapturedPreview(null);
-                          setCapturedBlob(null);
-                        }}
-                        className="flex-1 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-white cursor-pointer"
+                        onClick={() => setCropRect(FULL_CROP_RECT)}
+                        className="inline-flex items-center gap-1 px-3 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-slate-200 cursor-pointer"
                       >
-                        Retake
+                        <Maximize2 className="w-3.5 h-3.5" />
+                        Full
                       </button>
                       <button
                         type="button"
-                        onClick={handleConfirmCaptured}
+                        onClick={handleConfirmCropped}
                         className="flex-1 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-xs font-black text-slate-950 cursor-pointer"
                       >
-                        Use Photo
+                        Crop &amp; Use Photo
                       </button>
                     </>
                   ) : (
@@ -316,7 +521,7 @@ export function PlayerPhotoPicker({
                 className={`${compact ? 'w-4 h-4' : 'w-5 h-5'} rounded object-cover shrink-0`}
               />
               <span className="text-emerald-400 truncate">
-                {compact ? 'Change Photo' : 'Photo Ready'}
+                {compact ? 'Change' : 'Photo Ready'}
               </span>
             </>
           ) : (
@@ -333,11 +538,28 @@ export function PlayerPhotoPicker({
             onChange={(e) => {
               const f = e.target.files?.[0];
               e.target.value = '';
-              onSelectFile(f);
+              openCropForFile(f);
             }}
             className="hidden"
           />
         </label>
+
+        {confirmedSourceUrl && photoUrl && !uploading && (
+          <button
+            type="button"
+            onClick={() => {
+              replaceSourceUrl(confirmedSourceUrl);
+              setModalSource('file');
+              setShowingCropper(true);
+              setModalOpen(true);
+            }}
+            title="Re-crop photo"
+            aria-label="Re-crop photo"
+            className={`inline-flex items-center justify-center rounded-lg px-2 font-semibold text-slate-200 bg-white/10 hover:bg-white/15 border border-white/15 cursor-pointer shrink-0 ${heightCls}`}
+          >
+            <Crop className="w-3.5 h-3.5" />
+          </button>
+        )}
 
         <button
           type="button"
@@ -351,7 +573,6 @@ export function PlayerPhotoPicker({
           <span>Camera</span>
         </button>
 
-        {/* Native mobile camera fallback (for non-HTTPS local LAN URLs or denied WebRTC) */}
         <input
           ref={cameraInputRef}
           type="file"
@@ -361,7 +582,7 @@ export function PlayerPhotoPicker({
           onChange={(e) => {
             const f = e.target.files?.[0];
             e.target.value = '';
-            onSelectFile(f);
+            openCropForFile(f);
           }}
           className="hidden"
         />
