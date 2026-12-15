@@ -1,4 +1,4 @@
-import { formatCurrency } from '../engine/auctionMath';
+import { formatCurrency, formatPlayerRoles } from '../engine/auctionMath';
 import type { Player } from '../engine/types';
 
 interface PlayerComparisonTableProps {
@@ -31,7 +31,7 @@ export function PlayerComparisonTable({ players, currencyLabel }: PlayerComparis
               <th key={p.id} className="py-2.5 px-3 font-bold text-white min-w-[120px]">
                 <div className="truncate">{p.name}</div>
                 <div className="text-[10px] font-normal text-slate-400">
-                  {p.role} • {p.categorySet}
+                  {formatPlayerRoles(p)} • {p.categorySet}
                 </div>
               </th>
             ))}

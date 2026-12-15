@@ -160,7 +160,11 @@ export function LivePlayerPage() {
 
               {/* 3. Role & Group/Category */}
               <div className="flex flex-wrap items-center justify-center gap-2.5">
-                <RoleBadge role={currentPlayer.role} size="lg" />
+                <RoleBadge
+                  role={currentPlayer.role}
+                  secondaryRoles={currentPlayer.stats?.secondaryRoles}
+                  size="lg"
+                />
                 <span className="px-3.5 py-1 rounded-full text-sm sm:text-base font-semibold bg-white/10 text-slate-200">
                   {currentPlayer.categorySet}
                 </span>

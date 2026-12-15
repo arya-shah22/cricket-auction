@@ -32,6 +32,7 @@ import { CountdownBadge } from '../components/CountdownBadge';
 import { PlayerPhotoPicker } from '../components/PlayerPhotoPicker';
 import { PlayerPortrait } from '../components/PlayerPortrait';
 import { RoleBadge } from '../components/RoleBadge';
+import { RoleMultiSelect } from '../components/RoleMultiSelect';
 import { SponsorsEditor } from '../components/SponsorsEditor';
 import {
   PRESET_BID_JUMPS,
@@ -39,8 +40,11 @@ import {
   canTeamBid,
   findCategoryConfig,
   formatCurrency,
+  formatPlayerRoles,
   formatScheduledAt,
   getNextBidAmount,
+  getPlayerRoles,
+  playerHasRole,
 } from '../engine/auctionMath';
 import type { ExcelParseResult } from '../engine/excelUtils';
 import type { AuctionBundle, CategoryConfig, PlayerRole, PlayerStats, WalletMode } from '../engine/types';
@@ -112,7 +116,7 @@ export function AdminPage() {
 
   // Player manual add + Excel preview
   const [pName, setPName] = useState('');
-  const [pRole, setPRole] = useState<PlayerRole>('Batsman');
+  const [pRoles, setPRoles] = useState<PlayerRole[]>(['Batsman']);
   const [pSet, setPSet] = useState('Gold');
   const [pVillage, setPVillage] = useState('');
   const [pAge, setPAge] = useState('');
@@ -121,7 +125,7 @@ export function AdminPage() {
   const [pPhotoUrl, setPPhotoUrl] = useState<string | null>(null);
   const [editingPlayerId, setEditingPlayerId] = useState<string | null>(null);
   const [editPName, setEditPName] = useState('');
-  const [editPRole, setEditPRole] = useState<PlayerRole>('Batsman');
+  const [editPRoles, setEditPRoles] = useState<PlayerRole[]>(['Batsman']);
   const [editPSet, setEditPSet] = useState('');
   const [editPVillage, setEditPVillage] = useState('');
   const [editPAge, setEditPAge] = useState('');
@@ -367,8 +371,8 @@ export function AdminPage() {
     const matchQ =
       !invSearch.trim() ||
       p.name.toLowerCase().includes(invSearch.toLowerCase()) ||
-      p.role.toLowerCase().includes(invSearch.toLowerCase());
-    const matchRole = invRole === 'ALL' || p.role === invRole;
+      formatPlayerRoles(p).toLowerCase().includes(invSearch.toLowerCase());
+    const matchRole = invRole === 'ALL' || playerHasRole(p, invRole);
     const effectiveGrade = invGrade !== 'ALL' ? invGrade : activeCategory ?? 'ALL';
     const matchGrade =
       effectiveGrade === 'ALL' ||
@@ -515,13 +519,25 @@ export function AdminPage() {
 
   const buildUpdatedPlayerStats = (
     baseStats: PlayerStats,
-    fields: { village: string; age: string; mobile: string; formNo: string }
+    fields: {
+      village: string;
+      age: string;
+      mobile: string;
+      formNo: string;
+      secondaryRoles?: PlayerRole[];
+    }
   ): PlayerStats => {
     const nextStats = { ...baseStats };
     const village = fields.village.trim();
     const mobile = fields.mobile.trim();
     const ageNum = fields.age.trim() ? Number(fields.age.trim()) : undefined;
     const formNum = fields.formNo.trim() ? Number(fields.formNo.trim()) : undefined;
+
+    if (fields.secondaryRoles && fields.secondaryRoles.length > 0) {
+      nextStats.secondaryRoles = fields.secondaryRoles;
+    } else {
+      delete nextStats.secondaryRoles;
+    }
 
     if (village) nextStats.villageName = village;
     else delete nextStats.villageName;
@@ -541,12 +557,14 @@ export function AdminPage() {
   const handleAddPlayer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!pName.trim()) return;
+    const primaryRole = pRoles[0] ?? 'Batsman';
+    const secondaryRoles = pRoles.slice(1);
     const groupBase = findCategoryConfig(auction, pSet)?.lowestBasePrice ?? 0;
     await handleAction(
       () =>
         auctionService.upsertPlayer(auction.id, {
           name: pName,
-          role: pRole,
+          role: primaryRole,
           categorySet: pSet,
           basePrice: groupBase,
           photoUrl: pPhotoUrl,
@@ -555,12 +573,14 @@ export function AdminPage() {
             age: pAge,
             mobile: pMobile,
             formNo: pFormNo,
+            secondaryRoles,
           }),
         }),
       'Player added',
       'add-player'
     );
     setPName('');
+    setPRoles(['Batsman']);
     setPVillage('');
     setPAge('');
     setPMobile('');
@@ -875,7 +895,7 @@ export function AdminPage() {
                       <div className="min-w-0">
                         <div className="text-xs font-bold text-white truncate">{p.name}</div>
                         <div className="text-[10px] text-slate-400">
-                          {p.role} • {p.categorySet} •{' '}
+                          {formatPlayerRoles(p)} • {p.categorySet} •{' '}
                           <span className="text-amber-300 tabular-nums">
                             {formatCurrency(p.basePrice, auction.currencyLabel)}
                           </span>
@@ -1145,7 +1165,10 @@ export function AdminPage() {
                         <PlayerPortrait src={currentPlayer.photoUrl} name={currentPlayer.name} size="md" />
                         <div className="space-y-1.5">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <RoleBadge role={currentPlayer.role} />
+                            <RoleBadge
+                              role={currentPlayer.role}
+                              secondaryRoles={currentPlayer.stats?.secondaryRoles}
+                            />
                             <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30">
                               {currentPlayer.categorySet}
                             </span>
@@ -1646,7 +1669,7 @@ export function AdminPage() {
                         <div className="min-w-0 truncate">
                           <span className="font-bold text-white">{p.name}</span>{' '}
                           <span className="text-slate-400">
-                            • {p.role} • {p.categorySet} • Base{' '}
+                            • {formatPlayerRoles(p)} • {p.categorySet} • Base{' '}
                             {formatCurrency(p.basePrice, auction.currencyLabel)}
                           </span>
                         </div>
@@ -2324,20 +2347,11 @@ export function AdminPage() {
                   className="w-full rounded-lg bg-[#070a10] border border-white/15 px-3 py-2 text-sm"
                 />
               </div>
-              <div>
+              <div className="sm:col-span-2">
                 <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
-                  Role
+                  Role (Select 1 or more)
                 </label>
-                <select
-                  value={pRole}
-                  onChange={(e) => setPRole(e.target.value as PlayerRole)}
-                  className="w-full rounded-lg bg-[#070a10] border border-white/15 px-3 py-2 text-sm"
-                >
-                  <option value="Batsman">Batsman</option>
-                  <option value="Bowler">Bowler</option>
-                  <option value="All-Rounder">All-Rounder</option>
-                  <option value="Wicketkeeper">Wicketkeeper</option>
-                </select>
+                <RoleMultiSelect selectedRoles={pRoles} onChange={setPRoles} />
               </div>
               <div>
                 <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
@@ -2465,7 +2479,7 @@ export function AdminPage() {
                 ? players.filter(
                     (p) =>
                       p.name.toLowerCase().includes(q) ||
-                      p.role.toLowerCase().includes(q) ||
+                      formatPlayerRoles(p).toLowerCase().includes(q) ||
                       p.categorySet.toLowerCase().includes(q) ||
                       (p.stats?.villageName ?? '').toLowerCase().includes(q) ||
                       (p.stats?.mobileNo ?? '').toLowerCase().includes(q) ||
@@ -2520,7 +2534,10 @@ export function AdminPage() {
                             {p.name}
                           </div>
                           <div className="flex flex-wrap items-center gap-2 mt-0.5">
-                            <RoleBadge role={p.role} />
+                            <RoleBadge
+                              role={p.role}
+                              secondaryRoles={p.stats?.secondaryRoles}
+                            />
                             <span className="text-xs text-slate-400">
                               {p.categorySet} • Base {formatCurrency(p.basePrice, auction.currencyLabel)}
                               {p.stats?.villageName && ` • ${p.stats.villageName}`}
@@ -2543,7 +2560,7 @@ export function AdminPage() {
                             } else {
                               setEditingPlayerId(p.id);
                               setEditPName(p.name);
-                              setEditPRole(p.role);
+                              setEditPRoles(getPlayerRoles(p));
                               setEditPSet(p.categorySet);
                               setEditPVillage(p.stats?.villageName ? String(p.stats.villageName) : '');
                               setEditPAge(p.stats?.age !== undefined ? String(p.stats.age) : '');
@@ -2582,12 +2599,14 @@ export function AdminPage() {
                           const targetSet = editPSet.trim() || 'General';
                           const groupBase =
                             findCategoryConfig(auction, targetSet)?.lowestBasePrice ?? p.basePrice;
+                          const primaryRole = editPRoles[0] ?? p.role;
+                          const secondaryRoles = editPRoles.slice(1);
                           await handleAction(
                             () =>
                               auctionService.upsertPlayer(auction.id, {
                                 id: p.id,
                                 name: editPName.trim(),
-                                role: editPRole,
+                                role: primaryRole,
                                 categorySet: targetSet,
                                 basePrice: groupBase,
                                 photoUrl: editPPhotoUrl,
@@ -2596,6 +2615,7 @@ export function AdminPage() {
                                   age: editPAge,
                                   mobile: editPMobile,
                                   formNo: editPFormNo,
+                                  secondaryRoles,
                                 }),
                               }),
                             'Player updated',
@@ -2612,16 +2632,13 @@ export function AdminPage() {
                           placeholder="Player Name"
                           className="rounded-lg bg-[#070a10] border border-white/15 px-2.5 py-1.5 text-xs"
                         />
-                        <select
-                          value={editPRole}
-                          onChange={(e) => setEditPRole(e.target.value as PlayerRole)}
-                          className="rounded-lg bg-[#070a10] border border-white/15 px-2.5 py-1.5 text-xs"
-                        >
-                          <option value="Batsman">Batsman</option>
-                          <option value="Bowler">Bowler</option>
-                          <option value="All-Rounder">All-Rounder</option>
-                          <option value="Wicketkeeper">Wicketkeeper</option>
-                        </select>
+                        <div className="sm:col-span-2">
+                          <RoleMultiSelect
+                            compact
+                            selectedRoles={editPRoles}
+                            onChange={setEditPRoles}
+                          />
+                        </div>
                         <input
                           value={editPSet}
                           onChange={(e) => setEditPSet(e.target.value)}

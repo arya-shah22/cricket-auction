@@ -1,5 +1,12 @@
 export type PlayerRole = 'Batsman' | 'Bowler' | 'All-Rounder' | 'Wicketkeeper';
 
+export const ALL_PLAYER_ROLES: readonly PlayerRole[] = [
+  'Batsman',
+  'Bowler',
+  'All-Rounder',
+  'Wicketkeeper',
+];
+
 export type PlayerStatus = 'pending' | 'active' | 'sold' | 'unsold';
 
 export type HammerStatus = 'idle' | 'bidding' | 'sold' | 'unsold' | 'break';
@@ -72,6 +79,7 @@ export interface PlayerRadar {
 }
 
 export interface PlayerStats {
+  secondaryRoles?: PlayerRole[];
   srNo?: number;
   formNo?: number;
   villageName?: string;

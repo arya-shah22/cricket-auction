@@ -198,7 +198,11 @@ export function ScreenPage() {
 
                 {/* 3. Role & Group/Category */}
                 <div className="flex flex-wrap items-center justify-center gap-3">
-                  <RoleBadge role={currentPlayer.role} size="lg" />
+                  <RoleBadge
+                    role={currentPlayer.role}
+                    secondaryRoles={currentPlayer.stats?.secondaryRoles}
+                    size="lg"
+                  />
                   <span className="px-4 py-1 rounded-full text-base sm:text-lg font-bold bg-white/10 text-slate-200 border border-white/10">
                     {currentPlayer.categorySet}
                   </span>

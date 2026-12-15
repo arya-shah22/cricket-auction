@@ -99,4 +99,21 @@ describe('excelUtils', () => {
     expect(shareText).toContain(demo.teams[0].name);
     expect(shareText).toContain('Players:');
   });
+
+  it('parses multi-role combinations like Batsman + Wicketkeeper and WK-Batsman cleanly', () => {
+    const res = parsePlayerRows([
+      { Name: 'KL Rahul', Role: 'Batsman + Wicketkeeper', Category: 'A', 'Base Price': 1000 },
+      { Name: 'Rishabh Pant', Role: 'WK-Batsman', Category: 'A', 'Base Price': 1000 },
+      { Name: 'Multi Skill', Role: 'Bowler / Batsman', Category: 'B', 'Base Price': 500 },
+      { Name: 'Invalid Combo', Role: 'Batsman + Coach', Category: 'B', 'Base Price': 500 },
+    ]);
+    expect(res.validPlayers).toHaveLength(3);
+    expect(res.validPlayers[0].role).toBe('Batsman');
+    expect(res.validPlayers[0].stats.secondaryRoles).toEqual(['Wicketkeeper']);
+    expect(res.validPlayers[1].role).toBe('Batsman');
+    expect(res.validPlayers[1].stats.secondaryRoles).toEqual(['Wicketkeeper']);
+    expect(res.validPlayers[2].role).toBe('Bowler');
+    expect(res.validPlayers[2].stats.secondaryRoles).toEqual(['Batsman']);
+    expect(res.errors).toHaveLength(1);
+  });
 });

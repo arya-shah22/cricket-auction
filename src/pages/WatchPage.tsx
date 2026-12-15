@@ -9,6 +9,7 @@ import {
   calculateMaxAllowedBid,
   findCategoryConfig,
   formatCurrency,
+  formatPlayerRoles,
 } from '../engine/auctionMath';
 import { useAuctionBundle } from '../hooks/useAuctionBundle';
 import { useAuctionSounds } from '../hooks/useAuctionSounds';
@@ -97,7 +98,7 @@ export function WatchPage() {
       !searchQuery.trim() ||
       p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       p.categorySet.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.role.toLowerCase().includes(searchQuery.toLowerCase());
+      formatPlayerRoles(p).toLowerCase().includes(searchQuery.toLowerCase());
     return matchesStatus && matchesSearch;
   });
 
@@ -222,7 +223,10 @@ export function WatchPage() {
                 <div>
                   <div className="font-bold text-white text-base">{currentPlayer.name}</div>
                   <div className="flex items-center gap-2 mt-1">
-                    <RoleBadge role={currentPlayer.role} />
+                    <RoleBadge
+                      role={currentPlayer.role}
+                      secondaryRoles={currentPlayer.stats?.secondaryRoles}
+                    />
                     <span className="text-xs text-slate-400">{currentPlayer.categorySet}</span>
                   </div>
                 </div>
@@ -309,7 +313,10 @@ export function WatchPage() {
                       <div className="min-w-0">
                         <div className="font-semibold text-sm text-white truncate">{p.name}</div>
                         <div className="flex items-center gap-1.5 mt-0.5">
-                          <RoleBadge role={p.role} />
+                          <RoleBadge
+                            role={p.role}
+                            secondaryRoles={p.stats?.secondaryRoles}
+                          />
                           <span className="text-[11px] text-slate-400">{p.categorySet}</span>
                         </div>
                       </div>
@@ -396,7 +403,10 @@ export function WatchPage() {
                             >
                               <div className="flex items-center gap-2 min-w-0">
                                 <span className="font-semibold text-white truncate">{p.name}</span>
-                                <RoleBadge role={p.role} />
+                                <RoleBadge
+                                  role={p.role}
+                                  secondaryRoles={p.stats?.secondaryRoles}
+                                />
                               </div>
                               <span className="font-bold text-emerald-400 tabular-nums shrink-0">
                                 {formatCurrency(p.soldPrice ?? 0, auction.currencyLabel)}
@@ -451,7 +461,10 @@ export function WatchPage() {
                       <div className="min-w-0">
                         <div className="font-semibold text-sm text-white truncate">{p.name}</div>
                         <div className="flex items-center gap-2 mt-0.5">
-                          <RoleBadge role={p.role} />
+                          <RoleBadge
+                            role={p.role}
+                            secondaryRoles={p.stats?.secondaryRoles}
+                          />
                           <span className="text-xs text-slate-400">{p.categorySet}</span>
                         </div>
                       </div>

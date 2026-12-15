@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { formatPlayerRoles } from './auctionMath';
 import type { Auction, Player, PlayerRole, Team } from './types';
 
 export interface ParsedPlayerInput {
@@ -8,6 +9,7 @@ export interface ParsedPlayerInput {
   basePrice: number;
   photoUrl: string | null;
   stats: {
+    secondaryRoles?: PlayerRole[];
     srNo?: number;
     formNo?: number;
     villageName?: string;
@@ -48,6 +50,60 @@ export function normalizeRole(raw: unknown): PlayerRole | null {
   if (typeof raw !== 'string') return null;
   const key = raw.trim().toLowerCase();
   return ROLE_MAP[key] ?? null;
+}
+
+const DUAL_ROLE_ALIASES: Record<string, PlayerRole[]> = {
+  'wk-bat': ['Batsman', 'Wicketkeeper'],
+  'wk bat': ['Batsman', 'Wicketkeeper'],
+  'wk-batsman': ['Batsman', 'Wicketkeeper'],
+  'wk batsman': ['Batsman', 'Wicketkeeper'],
+  'wicketkeeper-batsman': ['Batsman', 'Wicketkeeper'],
+  'wicketkeeper batsman': ['Batsman', 'Wicketkeeper'],
+  'wicket keeper batsman': ['Batsman', 'Wicketkeeper'],
+  'batsman-wk': ['Batsman', 'Wicketkeeper'],
+  'batsman-wicketkeeper': ['Batsman', 'Wicketkeeper'],
+  'batting wicketkeeper': ['Batsman', 'Wicketkeeper'],
+};
+
+/**
+ * Parses single or combined role strings (e.g. "Batsman + Wicketkeeper", "WK-Batsman")
+ * into a primary role and optional deduplicated secondaryRoles.
+ */
+export function parsePlayerRoles(
+  raw: unknown
+): { role: PlayerRole; secondaryRoles?: PlayerRole[] } | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  const single = normalizeRole(trimmed);
+  if (single) return { role: single };
+
+  const alias = DUAL_ROLE_ALIASES[trimmed.toLowerCase()];
+  if (alias) {
+    return { role: alias[0], secondaryRoles: alias.slice(1) };
+  }
+
+  const parts = trimmed
+    .split(/\s*(?:\+|\/|&|,|\||\band\b)\s*/i)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  if (parts.length < 2) return null;
+
+  const collected: PlayerRole[] = [];
+  for (const part of parts) {
+    const parsed = normalizeRole(part);
+    if (!parsed) return null;
+    if (!collected.includes(parsed)) collected.push(parsed);
+  }
+
+  return collected.length > 0
+    ? {
+        role: collected[0],
+        ...(collected.length > 1 ? { secondaryRoles: collected.slice(1) } : {}),
+      }
+    : null;
 }
 
 function getField(row: Record<string, unknown>, keys: string[]): unknown {
@@ -91,14 +147,18 @@ export function parsePlayerRows(
 
     const rawRole = getField(row, ['Role', 'Player Role', 'Type']);
     const rawRoleStr = rawRole === undefined || rawRole === null ? '' : String(rawRole).trim();
-    const role: PlayerRole | null = rawRoleStr === '' ? 'All-Rounder' : normalizeRole(rawRoleStr);
-    if (!role) {
+    const parsedRoles =
+      rawRoleStr === ''
+        ? { role: 'All-Rounder' as PlayerRole, secondaryRoles: undefined }
+        : parsePlayerRoles(rawRoleStr);
+    if (!parsedRoles) {
       errors.push({
         rowNumber,
-        message: `Invalid Role "${rawRoleStr}" (use Batsman, Bowler, All-Rounder, or Wicketkeeper)`,
+        message: `Invalid Role "${rawRoleStr}" (use Batsman, Bowler, All-Rounder, Wicketkeeper, or combinations like Batsman + Wicketkeeper)`,
       });
       return;
     }
+    const { role, secondaryRoles } = parsedRoles;
 
     const rawBasePrice = getField(row, ['Base Price', 'BasePrice', 'Base']);
     const rawBaseStr =
@@ -133,6 +193,7 @@ export function parsePlayerRows(
       basePrice,
       photoUrl,
       stats: {
+        ...(secondaryRoles?.length ? { secondaryRoles } : {}),
         srNo,
         formNo,
         villageName,
@@ -271,7 +332,7 @@ export function buildAuctionExportWorkbook(
       squadRows.push({
         Team: team.name,
         Player: p.name,
-        Role: p.role,
+        Role: formatPlayerRoles(p),
         Category: p.categorySet,
         'Base Price': p.basePrice,
         'Sold Price': p.soldPrice ?? 0,
@@ -287,7 +348,7 @@ export function buildAuctionExportWorkbook(
     'PLAYER NAME': p.name,
     'VILLAGE NAME': p.stats?.villageName ?? p.stats?.city ?? '',
     'MOBILE NO': p.stats?.mobileNo ?? '',
-    Role: p.role,
+    Role: formatPlayerRoles(p),
     Age: p.stats?.age ?? '',
     'Base Price': p.basePrice,
     Status: p.status.toUpperCase(),
@@ -338,7 +399,7 @@ export function buildSingleTeamWorkbook(
     Player: p.name,
     'VILLAGE NAME': p.stats?.villageName ?? p.stats?.city ?? '',
     'MOBILE NO': p.stats?.mobileNo ?? '',
-    Role: p.role,
+    Role: formatPlayerRoles(p),
     Age: p.stats?.age ?? '',
     Group: p.categorySet,
     'Base Price': p.basePrice,

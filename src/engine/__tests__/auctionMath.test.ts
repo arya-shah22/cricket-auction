@@ -3,8 +3,11 @@ import {
   DEFAULT_INCREMENT_RULES,
   calculateMaxAllowedBid,
   canTeamBid,
+  formatPlayerRoles,
   formatScheduledAt,
   getNextBidAmount,
+  getPlayerRoles,
+  playerHasRole,
 } from '../auctionMath';
 import type { Team } from '../types';
 
@@ -92,5 +95,16 @@ describe('canTeamBid', () => {
     expect(getNextBidAmount(12000, 5000, true, DEFAULT_INCREMENT_RULES, 5000)).toBe(17000);
     expect(getNextBidAmount(17000, 5000, true, DEFAULT_INCREMENT_RULES, 2000)).toBe(19000);
     expect(getNextBidAmount(12000, 5000, true, DEFAULT_INCREMENT_RULES, null)).toBe(12250);
+  });
+
+  it('deduplicates, matches, and formats multi-role players cleanly', () => {
+    const dual = {
+      role: 'Batsman' as const,
+      stats: { secondaryRoles: ['Wicketkeeper' as const, 'Batsman' as const] },
+    };
+    expect(getPlayerRoles(dual)).toEqual(['Batsman', 'Wicketkeeper']);
+    expect(formatPlayerRoles(dual)).toBe('Batsman + Wicketkeeper');
+    expect(playerHasRole(dual, 'Wicketkeeper')).toBe(true);
+    expect(playerHasRole(dual, 'Bowler')).toBe(false);
   });
 });

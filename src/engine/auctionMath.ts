@@ -1,4 +1,4 @@
-import type { Auction, CategoryConfig, IncrementTier, Player, Team } from './types';
+import type { Auction, CategoryConfig, IncrementTier, Player, PlayerRole, Team } from './types';
 
 export const DEFAULT_INCREMENT_RULES: IncrementTier[] = [
   { upTo: 1000, increment: 50 },
@@ -180,6 +180,27 @@ export function getInitials(name: string): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
+export function getPlayerRoles(player: Pick<Player, 'role' | 'stats'>): PlayerRole[] {
+  const secondary = player.stats?.secondaryRoles ?? [];
+  const roles: PlayerRole[] = [player.role];
+  for (const r of secondary) {
+    if (r && !roles.includes(r)) roles.push(r);
+  }
+  return roles;
+}
+
+export function playerHasRole(
+  player: Pick<Player, 'role' | 'stats'>,
+  targetRole: string
+): boolean {
+  const target = targetRole.trim().toLowerCase();
+  return getPlayerRoles(player).some((r) => r.toLowerCase() === target);
+}
+
+export function formatPlayerRoles(player: Pick<Player, 'role' | 'stats'>): string {
+  return getPlayerRoles(player).join(' + ');
+}
+
 export function buildTeamShareText(
   auction: Auction,
   team: Team,
@@ -198,7 +219,7 @@ export function buildTeamShareText(
     ...(squad.length > 0
       ? squad.map(
           (p, i) =>
-            `${i + 1}. ${p.name} (${p.role}) - ${cur}${(p.soldPrice ?? 0).toLocaleString('en-IN')}`
+            `${i + 1}. ${p.name} (${formatPlayerRoles(p)}) - ${cur}${(p.soldPrice ?? 0).toLocaleString('en-IN')}`
         )
       : ['No players bought yet.']),
   ];
