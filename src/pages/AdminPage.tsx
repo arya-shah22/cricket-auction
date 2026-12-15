@@ -70,6 +70,7 @@ export function AdminPage() {
   const [invSearch, setInvSearch] = useState('');
   const [invRole, setInvRole] = useState<string>('ALL');
   const [invGrade, setInvGrade] = useState<string>('ALL');
+  const [playersSearch, setPlayersSearch] = useState('');
 
   // Custom bid
   const [customBidTeamId, setCustomBidTeamId] = useState<string>('');
@@ -1845,8 +1846,48 @@ export function AdminPage() {
               </div>
             )}
 
+            {(() => {
+              const q = playersSearch.trim().toLowerCase();
+              const filteredManagePlayers = q
+                ? players.filter(
+                    (p) =>
+                      p.name.toLowerCase().includes(q) ||
+                      p.role.toLowerCase().includes(q) ||
+                      p.categorySet.toLowerCase().includes(q) ||
+                      (p.stats?.villageName ?? '').toLowerCase().includes(q) ||
+                      (p.stats?.mobileNo ?? '').toLowerCase().includes(q) ||
+                      String(p.stats?.srNo ?? '').includes(q) ||
+                      String(p.stats?.formNo ?? '').includes(q)
+                  )
+                : players;
+              return (
             <div className="space-y-2">
-              {players.map((p) => {
+              <div className="broadcast-panel rounded-xl p-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="relative flex-1 min-w-[220px]">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    value={playersSearch}
+                    onChange={(e) => setPlayersSearch(e.target.value)}
+                    placeholder="Search by player name, SR no, form no, village, group, role..."
+                    className="w-full rounded-lg bg-[#070a10] border border-white/15 pl-9 pr-3 py-2 text-sm text-white"
+                  />
+                </div>
+                <div className="flex items-center gap-2 text-xs text-slate-400">
+                  <span>
+                    {filteredManagePlayers.length} of {players.length} players
+                  </span>
+                  {playersSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setPlayersSearch('')}
+                      className="px-2.5 py-1 rounded-md bg-white/5 border border-white/10 text-slate-200 hover:bg-white/10 cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+              </div>
+              {filteredManagePlayers.map((p) => {
                 const isEditing = editingPlayerId === p.id;
                 return (
                   <div
@@ -2014,6 +2055,8 @@ export function AdminPage() {
                 );
               })}
             </div>
+              );
+            })()}
           </div>
         )}
 
