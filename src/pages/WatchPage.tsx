@@ -5,7 +5,11 @@ import { AvatarBadge } from '../components/AvatarBadge';
 import { PlayerPortrait } from '../components/PlayerPortrait';
 import { RoleBadge } from '../components/RoleBadge';
 import { SoundToggleButton } from '../components/SoundToggleButton';
-import { calculateMaxAllowedBid, formatCurrency } from '../engine/auctionMath';
+import {
+  calculateMaxAllowedBid,
+  findCategoryConfig,
+  formatCurrency,
+} from '../engine/auctionMath';
 import { useAuctionBundle } from '../hooks/useAuctionBundle';
 import { useAuctionSounds } from '../hooks/useAuctionSounds';
 
@@ -53,15 +57,39 @@ export function WatchPage() {
     players.filter((p) => p.status === 'sold' && p.soldToTeamId === teamId);
 
   const mySquad = myTeam ? getTeamSquad(myTeam.id) : [];
+  const activeCatKey = currentPlayer?.categorySet ?? state.activeCategory ?? null;
+  const activeCatCfg =
+    auction.walletMode === 'category' ? findCategoryConfig(auction, activeCatKey) : undefined;
+  const myDisplayedPurse =
+    myTeam && activeCatCfg
+      ? (myTeam.categoryWallets?.[activeCatCfg.name]?.remaining ?? activeCatCfg.budgetPerTeam)
+      : (myTeam?.remainingPurse ?? 0);
+  const myActiveCatSquadCount =
+    myTeam && activeCatCfg
+      ? mySquad.filter(
+          (p) => p.categorySet.trim().toLowerCase() === activeCatCfg.name.trim().toLowerCase()
+        ).length
+      : mySquad.length;
   const myMaxBid = myTeam
-    ? calculateMaxAllowedBid(
-        myTeam.remainingPurse,
-        mySquad.length,
-        auction.minSquadSize,
-        auction.lowestBasePrice
-      )
+    ? activeCatCfg
+      ? calculateMaxAllowedBid(
+          myDisplayedPurse,
+          myActiveCatSquadCount,
+          activeCatCfg.minPlayers,
+          activeCatCfg.lowestBasePrice
+        )
+      : calculateMaxAllowedBid(
+          myTeam.remainingPurse,
+          mySquad.length,
+          auction.minSquadSize,
+          auction.lowestBasePrice
+        )
     : 0;
-  const mySlotsNeeded = myTeam ? Math.max(0, auction.minSquadSize - mySquad.length) : 0;
+  const mySlotsNeeded = myTeam
+    ? activeCatCfg
+      ? Math.max(0, activeCatCfg.minPlayers - myActiveCatSquadCount)
+      : Math.max(0, auction.minSquadSize - mySquad.length)
+    : 0;
 
   const filteredPlayers = players.filter((p) => {
     const matchesStatus = statusFilter === 'all' || p.status === statusFilter;
@@ -123,9 +151,11 @@ export function WatchPage() {
 
             <div className="grid grid-cols-3 gap-2.5">
               <div className="rounded-xl bg-[#070a10]/85 border border-white/10 p-3">
-                <div className="text-[11px] text-slate-400">Remaining Purse</div>
+                <div className="text-[11px] text-slate-400">
+                  {activeCatCfg ? `${activeCatCfg.name} Purse` : 'Remaining Purse'}
+                </div>
                 <div className="text-base sm:text-lg font-black text-emerald-400 tabular-nums">
-                  {formatCurrency(myTeam.remainingPurse, auction.currencyLabel)}
+                  {formatCurrency(myDisplayedPurse, auction.currencyLabel)}
                 </div>
               </div>
               <div className="rounded-xl bg-[#070a10]/85 border border-white/10 p-3">
@@ -178,7 +208,7 @@ export function WatchPage() {
               <div className="flex items-center gap-3 text-amber-300 text-sm font-semibold py-1">
                 <Coffee className="w-4 h-4 shrink-0" />
                 <span>
-                  {state.breakMessage || 'Lunch Break'} — Auction is currently paused and will
+                  {state.breakMessage || 'Dinner Break'} — Auction is currently paused and will
                   resume shortly.
                 </span>
               </div>

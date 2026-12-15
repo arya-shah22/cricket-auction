@@ -3,6 +3,7 @@ import {
   DEFAULT_INCREMENT_RULES,
   calculateMaxAllowedBid,
   canTeamBid,
+  formatScheduledAt,
   getNextBidAmount,
 } from '../auctionMath';
 import type { Team } from '../types';
@@ -76,5 +77,13 @@ describe('canTeamBid', () => {
   it('allows valid bid within reserve guard', () => {
     const res = canTeamBid(makeTeam(1000), 400, null, 0, rules);
     expect(res.allowed).toBe(true);
+  });
+
+  it('formats scheduledAt datetime strings and falls back gracefully', () => {
+    expect(formatScheduledAt(undefined)).toBe('');
+    const formatted = formatScheduledAt('2026-12-20T19:00');
+    expect(formatted).toContain('2026');
+    expect(formatted).toContain('20');
+    expect(formatScheduledAt('Sunday Evening 7 PM')).toBe('Sunday Evening 7 PM');
   });
 });

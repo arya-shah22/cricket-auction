@@ -8,6 +8,7 @@ import { PlayerPortrait } from '../components/PlayerPortrait';
 import { RoleBadge } from '../components/RoleBadge';
 import { SoundToggleButton } from '../components/SoundToggleButton';
 import { parseSponsorList } from '../components/SponsorsEditor';
+import { UpcomingAuctionPromo } from '../components/UpcomingAuctionPromo';
 import { formatCurrency } from '../engine/auctionMath';
 import { useAuctionBundle } from '../hooks/useAuctionBundle';
 import { useAuctionSounds } from '../hooks/useAuctionSounds';
@@ -57,6 +58,19 @@ export function ScreenPage() {
           </p>
         </div>
       </div>
+    );
+  }
+
+  if (auction.status === 'draft' && !currentPlayer && state.hammerStatus !== 'break') {
+    return (
+      <UpcomingAuctionPromo
+        auction={auction}
+        teams={teams}
+        players={players}
+        soundEnabled={soundEnabled}
+        onToggleSound={setSoundEnabled}
+        variant="screen"
+      />
     );
   }
 
@@ -121,7 +135,7 @@ export function ScreenPage() {
                 Auction Paused
               </div>
               <h2 className="text-4xl sm:text-5xl font-black text-white">
-                {state.breakMessage || 'Lunch Break'}
+                {state.breakMessage || 'Dinner Break'}
               </h2>
               <p className="text-base text-slate-300">
                 The auction is currently on a break and will resume shortly.

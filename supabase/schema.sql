@@ -8,6 +8,7 @@ create table if not exists public.auctions (
   name text not null,
   tagline text not null default '',
   main_sponsors text,
+  scheduled_at text,
   logo_url text,
   currency_label text not null default '₹',
   default_purse integer not null default 10000,

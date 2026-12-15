@@ -13,7 +13,7 @@ import {
   Users,
 } from 'lucide-react';
 import { SponsorsEditor } from '../components/SponsorsEditor';
-import { DEFAULT_INCREMENT_RULES } from '../engine/auctionMath';
+import { DEFAULT_INCREMENT_RULES, formatScheduledAt } from '../engine/auctionMath';
 import type { Auction } from '../engine/types';
 import { auctionService } from '../services/auctionService';
 
@@ -35,6 +35,7 @@ export function HomePage({ initialPrompt = false }: { initialPrompt?: boolean })
   const [name, setName] = useState('');
   const [tagline, setTagline] = useState('Season 1 • Live Player Auction');
   const [mainSponsors, setMainSponsors] = useState('');
+  const [scheduledAt, setScheduledAt] = useState('');
   const [currencyLabel, setCurrencyLabel] = useState('Pts');
   const [defaultPurse, setDefaultPurse] = useState(10000);
   const [minSquadSize, setMinSquadSize] = useState(11);
@@ -75,6 +76,7 @@ export function HomePage({ initialPrompt = false }: { initialPrompt?: boolean })
         name,
         tagline,
         mainSponsors,
+        scheduledAt,
         logoUrl,
         currencyLabel,
         defaultPurse: Number(defaultPurse),
@@ -282,6 +284,17 @@ export function HomePage({ initialPrompt = false }: { initialPrompt?: boolean })
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-400 mb-1">
+                  Auction Date &amp; Time (Optional)
+                </label>
+                <input
+                  type="datetime-local"
+                  value={scheduledAt}
+                  onChange={(e) => setScheduledAt(e.target.value)}
+                  className="w-full rounded-lg bg-[#070a10] border border-white/15 px-3 py-2 text-sm text-white [color-scheme:dark] focus:border-red-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-1">
                   Currency / Points Label
                 </label>
                 <input
@@ -399,9 +412,14 @@ export function HomePage({ initialPrompt = false }: { initialPrompt?: boolean })
                     <div>
                       <h4 className="font-bold text-base text-white">{a.name}</h4>
                       <p className="text-xs text-slate-400 mt-0.5">{a.tagline}</p>
+                      {a.scheduledAt && (
+                        <p className="text-[11px] text-amber-300 font-semibold mt-0.5">
+                          {formatScheduledAt(a.scheduledAt)}
+                        </p>
+                      )}
                     </div>
                     <span className="px-2.5 py-0.5 rounded-full text-xs font-bold uppercase bg-red-600/20 text-red-300 border border-red-500/40">
-                      {a.status}
+                      {a.status === 'draft' ? 'Upcoming' : a.status}
                     </span>
                   </div>
                   <div className="flex flex-wrap gap-2">

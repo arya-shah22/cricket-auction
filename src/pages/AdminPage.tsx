@@ -36,6 +36,7 @@ import {
   canTeamBid,
   findCategoryConfig,
   formatCurrency,
+  formatScheduledAt,
   getNextBidAmount,
 } from '../engine/auctionMath';
 import {
@@ -83,6 +84,13 @@ export function AdminPage() {
   const [teamOwner, setTeamOwner] = useState('');
   const [teamColor, setTeamColor] = useState('#ef4444');
   const [teamPurse, setTeamPurse] = useState<string>('');
+  const [teamLogoUrl, setTeamLogoUrl] = useState<string | null>(null);
+  const [editingTeamId, setEditingTeamId] = useState<string | null>(null);
+  const [editTName, setEditTName] = useState('');
+  const [editTCode, setEditTCode] = useState('');
+  const [editTOwner, setEditTOwner] = useState('');
+  const [editTColor, setEditTColor] = useState('#ef4444');
+  const [editTLogoUrl, setEditTLogoUrl] = useState<string | null>(null);
 
   // Wallet adjustment state
   const [walletTeamId, setWalletTeamId] = useState<string | null>(null);
@@ -110,6 +118,7 @@ export function AdminPage() {
   const [editCatConfigs, setEditCatConfigs] = useState<CategoryConfig[] | null>(null);
   const [walletCatTarget, setWalletCatTarget] = useState<string>('');
   const [editMainSponsors, setEditMainSponsors] = useState<string | null>(null);
+  const [editScheduledAt, setEditScheduledAt] = useState<string | null>(null);
 
   const notify = (msg: string) => {
     setToast(msg);
@@ -328,7 +337,7 @@ export function AdminPage() {
           shortCode: teamCode || teamName.slice(0, 3).toUpperCase(),
           ownerName: teamOwner,
           colorHex: teamColor,
-          logoUrl: null,
+          logoUrl: teamLogoUrl,
           initialPurse: teamPurse ? Number(teamPurse) : auction.defaultPurse,
         }),
       'Team added'
@@ -337,6 +346,7 @@ export function AdminPage() {
     setTeamCode('');
     setTeamOwner('');
     setTeamPurse('');
+    setTeamLogoUrl(null);
   };
 
   const handleExcelFile = async (file: File | undefined) => {
@@ -387,6 +397,7 @@ export function AdminPage() {
               </h1>
               <p className="text-[11px] text-slate-400">
                 {auction.tagline || 'Organizer Console'}
+                {auction.scheduledAt ? ` • ${formatScheduledAt(auction.scheduledAt)}` : ''}
                 {auction.mainSponsors ? ` • Sponsors: ${auction.mainSponsors}` : ''}
               </p>
             </div>
@@ -420,8 +431,23 @@ export function AdminPage() {
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold uppercase bg-emerald-500/15 text-emerald-300 border border-emerald-500/35">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              {auction.status}
+              {auction.status === 'draft' ? 'Upcoming' : auction.status}
             </span>
+            {auction.status !== 'draft' && auction.status !== 'completed' && (
+              <button
+                type="button"
+                onClick={() =>
+                  handleAction(
+                    () => auctionService.setUpcomingPromoMode(auction.id),
+                    'Upcoming Promo Ad is now playing on Big Screen & Player Links'
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500/15 border border-amber-500/40 text-amber-300 hover:bg-amber-500/25 cursor-pointer"
+              >
+                <Play className="w-3.5 h-3.5" />
+                Run Promo Ad
+              </button>
+            )}
             <Link
               to={`/screen/${auction.id}`}
               target="_blank"
@@ -729,10 +755,10 @@ export function AdminPage() {
                       <>
                         <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 text-xs font-extrabold uppercase tracking-wider">
                           <Coffee className="w-4 h-4" />
-                          {state.breakMessage || 'Lunch Break'} Active
+                          {state.breakMessage || 'Dinner Break'} Active
                         </div>
                         <p className="text-sm text-slate-300">
-                          Auction is paused. All screens are showing the Lunch Break notice.
+                          Auction is paused. All screens are showing the Dinner Break notice.
                         </p>
                         <div className="flex flex-wrap items-center justify-center gap-2.5">
                           <button
@@ -820,19 +846,25 @@ export function AdminPage() {
                                 type="button"
                                 onClick={() =>
                                   handleAction(
-                                    () => auctionService.startBreak(auction.id, 'Lunch Break'),
-                                    'Lunch Break started'
+                                    () => auctionService.startBreak(auction.id, 'Dinner Break'),
+                                    'Dinner Break started'
                                   )
                                 }
                                 className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/5 border border-white/15 text-slate-200 font-bold text-xs cursor-pointer"
                               >
                                 <Coffee className="w-4 h-4" />
-                                Lunch Break
+                                Dinner Break
                               </button>
                             </div>
                           </div>
                         ) : (
                           <>
+                            {auction.status === 'draft' && (
+                              <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-300 text-xs font-extrabold uppercase tracking-wider">
+                                <span className="h-2 w-2 rounded-full bg-amber-400 animate-pulse" />
+                                Upcoming Promo Ad Playing on Big Screen &amp; Player Links
+                              </div>
+                            )}
                             <p className="text-sm text-slate-300">
                               No player on the block. {activeCatPending.length} pending players
                               {activeCategory ? ` in ${activeCategory}` : ''} remaining.
@@ -853,14 +885,14 @@ export function AdminPage() {
                                 type="button"
                                 onClick={() =>
                                   handleAction(
-                                    () => auctionService.startBreak(auction.id, 'Lunch Break'),
-                                    'Lunch Break started'
+                                    () => auctionService.startBreak(auction.id, 'Dinner Break'),
+                                    'Dinner Break started'
                                   )
                                 }
                                 className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40 font-bold text-sm cursor-pointer"
                               >
                                 <Coffee className="w-4 h-4" />
-                                Lunch Break
+                                Dinner Break
                               </button>
                             </div>
                           </>
@@ -1152,14 +1184,14 @@ export function AdminPage() {
                             type="button"
                             onClick={() =>
                               handleAction(
-                                () => auctionService.startBreak(auction.id, 'Lunch Break'),
-                                'Lunch Break started'
+                                () => auctionService.startBreak(auction.id, 'Dinner Break'),
+                                'Dinner Break started'
                               )
                             }
                             className="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 font-bold text-xs cursor-pointer"
                           >
                             <Coffee className="w-3.5 h-3.5" />
-                            Lunch Break
+                            Dinner Break
                           </button>
                           {state.hammerStatus === 'sold' && (
                             <button
@@ -1411,45 +1443,99 @@ export function AdminPage() {
           <div className="space-y-4">
             <form
               onSubmit={handleAddTeam}
-              className="broadcast-panel rounded-2xl p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3"
+              className="broadcast-panel rounded-2xl p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3 items-end"
             >
-              <input
-                required
-                value={teamName}
-                onChange={(e) => setTeamName(e.target.value)}
-                placeholder="Team Name *"
-                className="lg:col-span-2 rounded-lg bg-[#070a10] border border-white/15 px-3 py-2 text-sm"
-              />
-              <input
-                value={teamCode}
-                onChange={(e) => setTeamCode(e.target.value)}
-                placeholder="Code (e.g. MST)"
-                maxLength={4}
-                className="rounded-lg bg-[#070a10] border border-white/15 px-3 py-2 text-sm"
-              />
-              <input
-                value={teamOwner}
-                onChange={(e) => setTeamOwner(e.target.value)}
-                placeholder="Owner Name"
-                className="rounded-lg bg-[#070a10] border border-white/15 px-3 py-2 text-sm"
-              />
-              <input
-                type="number"
-                value={teamPurse}
-                onChange={(e) => setTeamPurse(e.target.value)}
-                placeholder={`Purse (${auction.defaultPurse})`}
-                className="rounded-lg bg-[#070a10] border border-white/15 px-3 py-2 text-sm"
-              />
+              <div className="lg:col-span-2">
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                  Team Name *
+                </label>
+                <input
+                  required
+                  value={teamName}
+                  onChange={(e) => setTeamName(e.target.value)}
+                  placeholder="Team Name *"
+                  className="w-full rounded-lg bg-[#070a10] border border-white/15 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                  Code
+                </label>
+                <input
+                  value={teamCode}
+                  onChange={(e) => setTeamCode(e.target.value)}
+                  placeholder="Code (e.g. MST)"
+                  maxLength={4}
+                  className="w-full rounded-lg bg-[#070a10] border border-white/15 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                  Owner Name
+                </label>
+                <input
+                  value={teamOwner}
+                  onChange={(e) => setTeamOwner(e.target.value)}
+                  placeholder="Owner Name"
+                  className="w-full rounded-lg bg-[#070a10] border border-white/15 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                  Purse ({auction.currencyLabel})
+                </label>
+                <input
+                  type="number"
+                  value={teamPurse}
+                  onChange={(e) => setTeamPurse(e.target.value)}
+                  placeholder={`Purse (${auction.defaultPurse})`}
+                  className="w-full rounded-lg bg-[#070a10] border border-white/15 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                  Team Logo
+                </label>
+                <label className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[#070a10] border border-white/15 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-white/5 cursor-pointer h-[38px]">
+                  {teamLogoUrl ? (
+                    <>
+                      <img
+                        src={teamLogoUrl}
+                        alt="Team Logo"
+                        className="w-5 h-5 rounded object-cover"
+                      />
+                      <span className="text-emerald-400">Logo Ready</span>
+                    </>
+                  ) : (
+                    <>
+                      <Upload className="w-3.5 h-3.5 text-slate-400" />
+                      <span>Upload Logo</span>
+                    </>
+                  )}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      if (!f) return;
+                      const url = await auctionService.uploadMedia(f, 'teams');
+                      setTeamLogoUrl(url);
+                    }}
+                    className="hidden"
+                  />
+                </label>
+              </div>
               <div className="flex items-center gap-2">
                 <input
                   type="color"
                   value={teamColor}
                   onChange={(e) => setTeamColor(e.target.value)}
-                  className="h-9 w-11 rounded bg-[#070a10] border border-white/15 cursor-pointer"
+                  title="Team Theme Color"
+                  className="h-[38px] w-11 rounded bg-[#070a10] border border-white/15 cursor-pointer shrink-0"
                 />
                 <button
                   type="submit"
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold text-sm cursor-pointer"
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold text-sm cursor-pointer h-[38px]"
                 >
                   <Plus className="w-4 h-4" />
                   Add Team
@@ -1550,15 +1636,136 @@ export function AdminPage() {
                       </button>
                       <button
                         type="button"
+                        onClick={() => {
+                          if (editingTeamId === team.id) {
+                            setEditingTeamId(null);
+                          } else {
+                            setEditingTeamId(team.id);
+                            setEditTName(team.name);
+                            setEditTCode(team.shortCode);
+                            setEditTOwner(team.ownerName);
+                            setEditTColor(team.colorHex);
+                            setEditTLogoUrl(team.logoUrl);
+                          }
+                        }}
+                        className="ml-auto p-1.5 rounded-lg text-slate-300 hover:bg-white/10 cursor-pointer"
+                        aria-label={`Edit ${team.name}`}
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
                         onClick={() =>
-                          handleAction(() => auctionService.deleteTeam(auction.id, team.id))
+                          handleAction(
+                            () => auctionService.deleteTeam(auction.id, team.id),
+                            `${team.name} deleted`
+                          )
                         }
-                        className="ml-auto p-1.5 rounded-lg text-red-400 hover:bg-red-500/15 cursor-pointer"
+                        className="p-1.5 rounded-lg text-red-400 hover:bg-red-500/15 cursor-pointer"
                         aria-label={`Delete ${team.name}`}
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
                     </div>
+
+                    {editingTeamId === team.id && (
+                      <form
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          if (!editTName.trim()) return;
+                          await handleAction(
+                            () =>
+                              auctionService.upsertTeam(auction.id, {
+                                id: team.id,
+                                name: editTName.trim(),
+                                shortCode:
+                                  editTCode.trim().toUpperCase().slice(0, 4) ||
+                                  editTName.trim().slice(0, 3).toUpperCase(),
+                                ownerName: editTOwner.trim(),
+                                colorHex: editTColor,
+                                logoUrl: editTLogoUrl,
+                                initialPurse: team.initialPurse,
+                                remainingPurse: team.remainingPurse,
+                              }),
+                            'Team updated'
+                          );
+                          setEditingTeamId(null);
+                        }}
+                        className="rounded-xl bg-[#070a10] border border-white/10 p-3 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs"
+                      >
+                        <input
+                          required
+                          value={editTName}
+                          onChange={(e) => setEditTName(e.target.value)}
+                          placeholder="Team Name"
+                          className="rounded-lg bg-slate-900 border border-white/15 px-2.5 py-1.5"
+                        />
+                        <input
+                          value={editTCode}
+                          onChange={(e) => setEditTCode(e.target.value)}
+                          placeholder="Short Code"
+                          maxLength={4}
+                          className="rounded-lg bg-slate-900 border border-white/15 px-2.5 py-1.5"
+                        />
+                        <input
+                          value={editTOwner}
+                          onChange={(e) => setEditTOwner(e.target.value)}
+                          placeholder="Owner Name"
+                          className="rounded-lg bg-slate-900 border border-white/15 px-2.5 py-1.5"
+                        />
+                        <div className="flex items-center gap-2">
+                          <label className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-slate-900 border border-white/15 px-2.5 py-1.5 font-semibold text-slate-200 hover:bg-white/5 cursor-pointer">
+                            {editTLogoUrl ? (
+                              <>
+                                <img
+                                  src={editTLogoUrl}
+                                  alt="Logo"
+                                  className="w-4 h-4 rounded object-cover"
+                                />
+                                <span className="text-emerald-400">Change Logo</span>
+                              </>
+                            ) : (
+                              <>
+                                <Upload className="w-3.5 h-3.5 text-slate-400" />
+                                <span>Upload Logo</span>
+                              </>
+                            )}
+                            <input
+                              type="file"
+                              accept="image/*"
+                              onChange={async (e) => {
+                                const f = e.target.files?.[0];
+                                if (!f) return;
+                                const url = await auctionService.uploadMedia(f, 'teams');
+                                setEditTLogoUrl(url);
+                              }}
+                              className="hidden"
+                            />
+                          </label>
+                          <input
+                            type="color"
+                            value={editTColor}
+                            onChange={(e) => setEditTColor(e.target.value)}
+                            className="h-8 w-10 rounded bg-slate-900 border border-white/15 cursor-pointer"
+                          />
+                        </div>
+                        <div className="sm:col-span-2 flex gap-2 justify-end pt-1">
+                          <button
+                            type="submit"
+                            className="px-3 py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-bold cursor-pointer"
+                          >
+                            Save Team
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingTeamId(null)}
+                            className="px-3 py-1.5 rounded-lg bg-white/10 text-slate-200 font-semibold cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </form>
+                    )}
 
                     {walletTeamId === team.id && (
                       <div className="rounded-xl bg-[#070a10] border border-white/10 p-3 space-y-2">
@@ -1935,7 +2142,10 @@ export function AdminPage() {
                         <button
                           type="button"
                           onClick={() =>
-                            handleAction(() => auctionService.deletePlayer(auction.id, p.id))
+                            handleAction(
+                              () => auctionService.deletePlayer(auction.id, p.id),
+                              `${p.name} deleted`
+                            )
                           }
                           className="p-1.5 rounded text-red-400 hover:bg-red-500/15 cursor-pointer"
                           aria-label={`Delete ${p.name}`}
@@ -2141,6 +2351,53 @@ export function AdminPage() {
                     >
                       Save Sponsors
                     </button>
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">
+                    Auction Date &amp; Time (Shown in Upcoming Promo)
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    <input
+                      type="datetime-local"
+                      value={editScheduledAt ?? auction.scheduledAt ?? ''}
+                      onChange={(e) => setEditScheduledAt(e.target.value)}
+                      className="flex-1 min-w-[200px] rounded-lg bg-[#070a10] border border-white/15 px-3 py-1.5 text-xs text-white [color-scheme:dark]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleAction(
+                          () =>
+                            auctionService.updateAuctionSettings(auction.id, {
+                              scheduledAt:
+                                (editScheduledAt ?? auction.scheduledAt ?? '').trim() || undefined,
+                            }),
+                          'Auction date & time saved'
+                        )
+                      }
+                      className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold cursor-pointer"
+                    >
+                      Save Date
+                    </button>
+                    {(editScheduledAt ?? auction.scheduledAt) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditScheduledAt('');
+                          void handleAction(
+                            () =>
+                              auctionService.updateAuctionSettings(auction.id, {
+                                scheduledAt: undefined,
+                              }),
+                            'Auction date & time cleared'
+                          );
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-slate-200 text-xs font-semibold cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    )}
                   </div>
                 </div>
                 <div className="grid grid-cols-3 gap-3 text-xs text-slate-300">

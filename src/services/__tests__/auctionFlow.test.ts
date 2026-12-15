@@ -96,11 +96,11 @@ describe('Full Auction Lifecycle Integration', () => {
       'Custom bid must be higher than 1500'
     );
 
-    // 11. Lunch Break start & end
-    const onBreak = await auctionService.startBreak(id, 'Lunch Break');
+    // 11. Dinner Break start & end
+    const onBreak = await auctionService.startBreak(id, 'Dinner Break');
     expect(onBreak.auction.status).toBe('paused');
     expect(onBreak.state.hammerStatus).toBe('break');
-    expect(onBreak.state.breakMessage).toBe('Lunch Break');
+    expect(onBreak.state.breakMessage).toBe('Dinner Break');
 
     const resumed = await auctionService.endBreak(id);
     expect(resumed.auction.status).toBe('live');
@@ -114,5 +114,25 @@ describe('Full Auction Lifecycle Integration', () => {
 
     const reopened = await auctionService.reopenAuction(id);
     expect(reopened.auction.status).toBe('live');
+
+    // 13. Upcoming Promo Mode resets active player & returns status to draft
+    await auctionService.importPlayers(id, [
+      { name: 'Player Three', role: 'Wicketkeeper', categorySet: 'Gold', basePrice: 300, photoUrl: null, stats: {} },
+    ]);
+    await auctionService.bringPlayerToBlock(id);
+    const inPromo = await auctionService.setUpcomingPromoMode(id);
+    expect(inPromo.auction.status).toBe('draft');
+    expect(inPromo.state.currentPlayerId).toBeNull();
+    expect(inPromo.state.hammerStatus).toBe('idle');
+    expect(inPromo.players.some((p) => p.status === 'active')).toBe(false);
+    expect(inPromo.players.find((p) => p.name === 'Player Three')!.status).toBe('pending');
+
+    // 14. Delete player & delete team
+    const p3Id = inPromo.players.find((p) => p.name === 'Player Three')!.id;
+    const afterDelPlayer = await auctionService.deletePlayer(id, p3Id);
+    expect(afterDelPlayer.players.some((p) => p.id === p3Id)).toBe(false);
+
+    const afterDelTeam = await auctionService.deleteTeam(id, teamB.id);
+    expect(afterDelTeam.teams.some((t) => t.id === teamB.id)).toBe(false);
   });
 });

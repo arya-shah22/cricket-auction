@@ -6,7 +6,9 @@ export type SoundEventKey =
   | 'unsold'
   | 'undo'
   | 'break'
-  | 'category-done';
+  | 'category-done'
+  | 'promo-anthem'
+  | 'promo-whoosh';
 
 export const SOUND_CATALOG: { key: SoundEventKey; label: string; file: string }[] = [
   { key: 'player-enter', label: 'New Player Enters (Stinger)', file: '/sounds/player-enter.wav' },
@@ -15,8 +17,10 @@ export const SOUND_CATALOG: { key: SoundEventKey; label: string; file: string }[
   { key: 'sold', label: 'Player SOLD! (Gavel + Cheer)', file: '/sounds/sold.wav' },
   { key: 'unsold', label: 'Player UNSOLD', file: '/sounds/unsold.wav' },
   { key: 'undo', label: 'Undo Bid / Sale', file: '/sounds/undo.wav' },
-  { key: 'break', label: 'Lunch Break', file: '/sounds/break.wav' },
+  { key: 'break', label: 'Dinner Break', file: '/sounds/break.wav' },
   { key: 'category-done', label: 'Category Complete', file: '/sounds/category-done.wav' },
+  { key: 'promo-anthem', label: 'Upcoming Promo Anthem', file: '/sounds/promo-anthem.m4a' },
+  { key: 'promo-whoosh', label: 'Promo Scene Whoosh', file: '/sounds/promo-whoosh.wav' },
 ];
 
 const audioCache = new Map<SoundEventKey, HTMLAudioElement>();

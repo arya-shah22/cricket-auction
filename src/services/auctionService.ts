@@ -103,6 +103,7 @@ export interface CreateAuctionInput {
   name: string;
   tagline?: string;
   mainSponsors?: string;
+  scheduledAt?: string;
   logoUrl?: string | null;
   currencyLabel: string;
   defaultPurse: number;
@@ -192,6 +193,7 @@ export const auctionService = {
         name: input.name.trim(),
         tagline: input.tagline?.trim() ?? '',
         mainSponsors: input.mainSponsors?.trim() || undefined,
+        scheduledAt: input.scheduledAt?.trim() || undefined,
         logoUrl: input.logoUrl ?? null,
         currencyLabel: input.currencyLabel.trim() || 'Pts',
         defaultPurse: input.defaultPurse,
@@ -318,14 +320,20 @@ export const auctionService = {
 
     const teams = bundle.teams.map((t) => {
       if (settings.walletMode !== 'category') return t;
-      const nextWallets: Record<string, CategoryWalletBalance> = {
-        ...(t.categoryWallets ?? {}),
-      };
+      const existingWallets = t.categoryWallets ?? {};
+      const nextWallets: Record<string, CategoryWalletBalance> = {};
       for (const cfg of settings.categoryConfigs) {
-        if (!nextWallets[cfg.name]) {
+        const prev = existingWallets[cfg.name];
+        if (!prev) {
           nextWallets[cfg.name] = {
             initial: cfg.budgetPerTeam,
             remaining: cfg.budgetPerTeam,
+          };
+        } else {
+          const delta = cfg.budgetPerTeam - prev.initial;
+          nextWallets[cfg.name] = {
+            initial: cfg.budgetPerTeam,
+            remaining: Math.max(0, prev.remaining + delta),
           };
         }
       }
@@ -511,8 +519,28 @@ export const auctionService = {
     const updated: AuctionBundle = {
       ...bundle,
       teams: bundle.teams.filter((t) => t.id !== teamId),
+      players: bundle.players.map((p) =>
+        p.soldToTeamId === teamId ? { ...p, soldToTeamId: null } : p
+      ),
+      state:
+        bundle.state.leadingTeamId === teamId
+          ? { ...bundle.state, leadingTeamId: null }
+          : bundle.state,
+      bidsLog: bundle.bidsLog.filter((b) => b.teamId !== teamId),
+      walletTransactions: bundle.walletTransactions.filter((w) => w.teamId !== teamId),
     };
-    await persistBundle(updated);
+    if (isSupabaseConfigured) {
+      const sb = getSupabaseClient()!;
+      const { error } = await sb
+        .from('teams')
+        .delete()
+        .eq('id', teamId)
+        .eq('auction_id', auctionId);
+      if (error) throw new Error(`Failed to delete team: ${error.message}`);
+      broadcastToSupabaseChannel(auctionId, updated);
+    } else {
+      writeLocalBundle(updated);
+    }
     return updated;
   },
 
@@ -655,8 +683,31 @@ export const auctionService = {
     const updated: AuctionBundle = {
       ...bundle,
       players: bundle.players.filter((p) => p.id !== playerId),
+      state:
+        bundle.state.currentPlayerId === playerId
+          ? {
+              ...bundle.state,
+              currentPlayerId: null,
+              currentBid: 0,
+              leadingTeamId: null,
+              hammerStatus: 'idle',
+              timerEndsAt: null,
+            }
+          : bundle.state,
+      bidsLog: bundle.bidsLog.filter((b) => b.playerId !== playerId),
     };
-    await persistBundle(updated);
+    if (isSupabaseConfigured) {
+      const sb = getSupabaseClient()!;
+      const { error } = await sb
+        .from('players')
+        .delete()
+        .eq('id', playerId)
+        .eq('auction_id', auctionId);
+      if (error) throw new Error(`Failed to delete player: ${error.message}`);
+      broadcastToSupabaseChannel(auctionId, updated);
+    } else {
+      writeLocalBundle(updated);
+    }
     return updated;
   },
 
@@ -1061,6 +1112,7 @@ export const auctionService = {
           : p
       ),
       state: {
+        ...bundle.state,
         auctionId,
         currentPlayerId: null,
         currentBid: 0,
@@ -1141,6 +1193,30 @@ export const auctionService = {
             ...wallets[catConfig.name],
             remaining: wallets[catConfig.name].remaining + (player.soldPrice ?? 0),
           };
+        } else if (wallets && bundle.auction.walletMode === 'category') {
+          let toRefund = player.soldPrice ?? 0;
+          const baseCatName = player.categorySet.replace(/\s*\(Accelerated\)\s*$/i, '').trim();
+          const baseCfg = findCategoryConfig(bundle.auction, baseCatName);
+          const allKeys = Object.keys(wallets);
+          const orderedKeys =
+            baseCfg && wallets[baseCfg.name]
+              ? [baseCfg.name, ...allKeys.filter((k) => k !== baseCfg.name)]
+              : allKeys;
+
+          for (const key of orderedKeys) {
+            if (toRefund <= 0) break;
+            if (key === baseCfg?.name) {
+              // Refund accelerated player's base category first
+              const give = toRefund;
+              wallets[key] = { ...wallets[key], remaining: wallets[key].remaining + give };
+              toRefund -= give;
+              break;
+            }
+          }
+          if (toRefund > 0 && orderedKeys.length > 0) {
+            const first = orderedKeys[0];
+            wallets[first] = { ...wallets[first], remaining: wallets[first].remaining + toRefund };
+          }
         }
         return {
           ...t,
@@ -1202,13 +1278,14 @@ export const auctionService = {
     return updated;
   },
 
-  async startBreak(auctionId: string, message = 'Lunch Break'): Promise<AuctionBundle> {
+  async startBreak(auctionId: string, message = 'Dinner Break'): Promise<AuctionBundle> {
     const bundle = await mustGetBundle(auctionId);
     const now = new Date().toISOString();
     const updated: AuctionBundle = {
       ...bundle,
       auction: { ...bundle.auction, status: 'paused' },
       state: {
+        ...bundle.state,
         auctionId,
         currentPlayerId: null,
         currentBid: 0,
@@ -1298,6 +1375,56 @@ export const auctionService = {
       broadcastToSupabaseChannel(auctionId, updated);
       const sb = getSupabaseClient()!;
       await sb.from('auctions').update({ status: 'live' }).eq('id', auctionId);
+    } else {
+      writeLocalBundle(updated);
+    }
+    return updated;
+  },
+
+  async setUpcomingPromoMode(auctionId: string): Promise<AuctionBundle> {
+    const bundle = await mustGetBundle(auctionId);
+    const now = new Date().toISOString();
+    const players = bundle.players.map((p) =>
+      p.status === 'active' ? { ...p, status: 'pending' as const } : p
+    );
+    const updated: AuctionBundle = {
+      ...bundle,
+      auction: { ...bundle.auction, status: 'draft' },
+      players,
+      state: {
+        ...bundle.state,
+        currentPlayerId: null,
+        currentBid: 0,
+        leadingTeamId: null,
+        hammerStatus: 'idle',
+        breakMessage: null,
+        timerEndsAt: null,
+        updatedAt: now,
+      },
+    };
+    if (isSupabaseConfigured) {
+      broadcastToSupabaseChannel(auctionId, updated);
+      const sb = getSupabaseClient()!;
+      const activeIds = bundle.players.filter((p) => p.status === 'active').map((p) => p.id);
+      const ops: PromiseLike<unknown>[] = [
+        sb.from('auctions').update({ status: 'draft' }).eq('id', auctionId),
+        sb
+          .from('auction_state')
+          .update({
+            current_player_id: null,
+            current_bid: 0,
+            leading_team_id: null,
+            hammer_status: 'idle',
+            break_message: null,
+            timer_ends_at: null,
+            updated_at: now,
+          })
+          .eq('auction_id', auctionId),
+      ];
+      if (activeIds.length > 0) {
+        ops.push(sb.from('players').update({ status: 'pending' }).in('id', activeIds));
+      }
+      await Promise.all(ops);
     } else {
       writeLocalBundle(updated);
     }
@@ -1459,6 +1586,7 @@ function mapAuctionFromDb(row: Record<string, unknown>): Auction {
     name: String(row.name),
     tagline: String(row.tagline ?? ''),
     mainSponsors: row.main_sponsors ? String(row.main_sponsors) : undefined,
+    scheduledAt: row.scheduled_at ? String(row.scheduled_at) : undefined,
     logoUrl: (row.logo_url as string | null) ?? null,
     currencyLabel: String(row.currency_label ?? 'Pts'),
     defaultPurse: Number(row.default_purse ?? 10000),
@@ -1580,7 +1708,8 @@ async function saveBundleToSupabase(bundle: AuctionBundle): Promise<void> {
     id: a.id,
     name: a.name,
     tagline: a.tagline,
-    main_sponsors: a.mainSponsors ?? null,
+    main_sponsors: a.mainSponsors || null,
+    scheduled_at: a.scheduledAt || null,
     logo_url: a.logoUrl,
     currency_label: a.currencyLabel,
     default_purse: a.defaultPurse,

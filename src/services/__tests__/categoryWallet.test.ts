@@ -155,6 +155,12 @@ describe('Category-Wise Wallets & Sequential Category Flow', () => {
     expect(alphaGold.categoryWallets?.Marquee.remaining).toBe(0);
     expect(alphaGold.categoryWallets?.Gold.remaining).toBe(2000);
 
+    // 5b. Dinner Break & Resume preserve activeCategory
+    const onBreak = await auctionService.startBreak(id, 'Dinner Break');
+    expect(onBreak.state.activeCategory).toBe('Gold');
+    const afterResume = await auctionService.endBreak(id);
+    expect(afterResume.state.activeCategory).toBe('Gold');
+
     // 6. Category-specific manual wallet adjustment (+500 to Gold)
     const afterManual = await auctionService.adjustTeamWallet(
       id,
@@ -179,5 +185,33 @@ describe('Category-Wise Wallets & Sequential Category Flow', () => {
     await auctionService.placeBid(id, alpha.id, 1000);
     const afterAccelSold = await auctionService.markSold(id);
     expect(afterAccelSold.teams.find((t) => t.id === alpha.id)!.remainingPurse).toBe(1500);
+
+    // 8. Undo sale in Accelerated Round restores both overall purse and categoryWallets sum
+    const afterAccelUndo = await auctionService.undoLastSale(id);
+    const alphaRestored = afterAccelUndo.teams.find((t) => t.id === alpha.id)!;
+    expect(alphaRestored.remainingPurse).toBe(2500);
+    const sumCatRestored = Object.values(alphaRestored.categoryWallets ?? {}).reduce(
+      (s, w) => s + w.remaining,
+      0
+    );
+    expect(sumCatRestored).toBe(2500);
+
+    // 9. Updating category budget in settings applies delta cleanly to existing teams & syncs pending player base price
+    await auctionService.importPlayers(id, [
+      { name: 'G2', role: 'Bowler', categorySet: 'Gold', basePrice: 200, photoUrl: null, stats: {} },
+    ]);
+    const afterBudgetUpdate = await auctionService.updateCategorySettings(id, {
+      walletMode: 'category',
+      rolloverCategoryBalance: true,
+      categoryConfigs: [
+        { name: 'Marquee', budgetPerTeam: 2000, minPlayers: 2, maxPlayers: 2, lowestBasePrice: 500 },
+        { name: 'Gold', budgetPerTeam: 2000, minPlayers: 1, maxPlayers: 3, lowestBasePrice: 400 },
+      ],
+    });
+    const alphaUpdated = afterBudgetUpdate.teams.find((t) => t.id === alpha.id)!;
+    expect(alphaUpdated.categoryWallets?.Gold.initial).toBe(2000);
+    // Gold remaining was 2500 (including +500 rollover +500 boost) + 500 delta = 3000
+    expect(alphaUpdated.categoryWallets?.Gold.remaining).toBe(3000);
+    expect(afterBudgetUpdate.players.find((p) => p.name === 'G2')!.basePrice).toBe(400);
   });
 });

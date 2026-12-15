@@ -136,6 +136,28 @@ export function formatCurrency(amount: number, currencyLabel: string): string {
   return currencyLabel ? `${currencyLabel} ${formatted}` : formatted;
 }
 
+/**
+ * Formats an auction scheduledAt value (YYYY-MM-DDTHH:mm or ISO string) in local wall time.
+ */
+export function formatScheduledAt(raw?: string): string {
+  const trimmed = raw?.trim();
+  if (!trimmed) return '';
+  const m = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+  const date = m
+    ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]))
+    : new Date(trimmed);
+  if (Number.isNaN(date.getTime())) return trimmed;
+  return new Intl.DateTimeFormat('en-IN', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  }).format(date);
+}
+
 export function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return '?';
