@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { getInitials } from '../engine/auctionMath';
 
 interface PlayerPortraitProps {
@@ -14,12 +15,23 @@ const SIZE_MAP = {
 };
 
 export function PlayerPortrait({ src, name, size = 'md' }: PlayerPortraitProps) {
-  if (src) {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [src]);
+
+  if (src && !imgFailed) {
     return (
       <div
         className={`${SIZE_MAP[size]} shrink-0 rounded-2xl overflow-hidden border-2 border-red-500/50 bg-gradient-to-b from-red-900/50 to-slate-950 shadow-2xl`}
       >
-        <img src={src} alt={name} className="w-full h-full object-cover object-top" />
+        <img
+          src={src}
+          alt={name}
+          onError={() => setImgFailed(true)}
+          className="w-full h-full object-cover object-top"
+        />
       </div>
     );
   }

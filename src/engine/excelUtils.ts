@@ -365,27 +365,4 @@ export function exportSingleTeamToExcel(
   XLSX.writeFile(wb, `${safeTeam}_squad.xlsx`);
 }
 
-export function buildTeamShareText(
-  auction: Auction,
-  team: Team,
-  players: Player[]
-): string {
-  const squad = players.filter((p) => p.status === 'sold' && p.soldToTeamId === team.id);
-  const spent = squad.reduce((sum, p) => sum + (p.soldPrice ?? 0), 0);
-  const cur = auction.currencyLabel ? `${auction.currencyLabel} ` : '';
-  const lines = [
-    `*${auction.name}*`,
-    `Team: *${team.name} (${team.shortCode})*`,
-    `Owner: ${team.ownerName || '-'}`,
-    `Squad: ${squad.length}/${auction.maxSquadSize} | Spent: ${cur}${spent.toLocaleString('en-IN')} | Remaining: ${cur}${team.remainingPurse.toLocaleString('en-IN')}`,
-    '',
-    '*Players:*',
-    ...(squad.length > 0
-      ? squad.map(
-          (p, i) =>
-            `${i + 1}. ${p.name} (${p.role}) - ${cur}${(p.soldPrice ?? 0).toLocaleString('en-IN')}`
-        )
-      : ['No players bought yet.']),
-  ];
-  return lines.join('\n');
-}
+export { buildTeamShareText } from './auctionMath';

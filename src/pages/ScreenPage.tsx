@@ -233,7 +233,7 @@ export function ScreenPage() {
                     <Gavel className="w-4 h-4" />
                     {state.leadingTeamId ? 'Current Bid' : 'Base Bid'}
                   </span>
-                  <CountdownBadge timerEndsAt={state.timerEndsAt} />
+                  <CountdownBadge timerEndsAt={state.timerEndsAt} soundEnabled={soundEnabled} />
                 </div>
 
                 <div

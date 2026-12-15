@@ -119,6 +119,32 @@ function localAuctionSyncPlugin(): Plugin {
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), localAuctionSyncPlugin()],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules')) {
+            if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('react-router')) {
+              return 'react-vendor';
+            }
+            if (id.includes('@supabase/')) {
+              return 'supabase-vendor';
+            }
+            if (id.includes('framer-motion') || id.includes('/motion')) {
+              return 'motion-vendor';
+            }
+            if (id.includes('/howler')) {
+              return 'audio-vendor';
+            }
+            if (id.includes('/xlsx')) {
+              return 'xlsx-vendor';
+            }
+          }
+          return undefined;
+        },
+      },
+    },
+  },
   test: {
     environment: 'node',
     globals: true,

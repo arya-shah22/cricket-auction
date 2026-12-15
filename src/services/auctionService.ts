@@ -18,6 +18,7 @@ import type {
   WalletTransaction,
 } from '../engine/types';
 import { createDemoBundle } from './demoData';
+import { compressImageForUpload } from '../utils/imageCompression';
 import { getSupabaseClient, isSupabaseConfigured } from './supabaseClient';
 
 const STORAGE_PREFIX = 'cricbid_auction_v1_';
@@ -135,10 +136,11 @@ export const auctionService = {
   async listLocalAuctions(): Promise<Auction[]> {
     if (isSupabaseConfigured) {
       const sb = getSupabaseClient()!;
-      const { data } = await sb
+      const { data, error } = await sb
         .from('auctions')
         .select('*')
         .order('created_at', { ascending: false });
+      assertSupabaseResult({ error }, 'list auctions');
       return (data ?? []).map(mapAuctionFromDb);
     }
 
@@ -265,14 +267,26 @@ export const auctionService = {
 
   async updateAuctionSettings(
     auctionId: string,
-    patch: Partial<Omit<Auction, 'id' | 'createdAt'>>
+    patch: Partial<Omit<Auction, 'id' | 'createdAt'>>,
+    existingBundle?: AuctionBundle,
+    onOptimistic?: (bundle: AuctionBundle) => void
   ): Promise<AuctionBundle> {
-    const bundle = await mustGetBundle(auctionId);
+    const bundle = existingBundle ?? (await mustGetBundle(auctionId));
     const updated: AuctionBundle = {
       ...bundle,
       auction: { ...bundle.auction, ...patch },
     };
-    await persistBundle(updated);
+    onOptimistic?.(updated);
+    if (isSupabaseConfigured) {
+      const sb = getSupabaseClient()!;
+      await runSupabaseOps(
+        [sb.from('auctions').upsert(toAuctionRow(updated.auction))],
+        'update auction settings'
+      );
+      broadcastToSupabaseChannel(auctionId, updated);
+    } else {
+      writeLocalBundle(updated);
+    }
     return updated;
   },
 
@@ -323,7 +337,10 @@ export const auctionService = {
       const existingWallets = t.categoryWallets ?? {};
       const nextWallets: Record<string, CategoryWalletBalance> = {};
       for (const cfg of settings.categoryConfigs) {
-        const prev = existingWallets[cfg.name];
+        const prevEntry = Object.entries(existingWallets).find(
+          ([k]) => k.trim().toLowerCase() === cfg.name.trim().toLowerCase()
+        );
+        const prev = prevEntry?.[1];
         if (!prev) {
           nextWallets[cfg.name] = {
             initial: cfg.budgetPerTeam,
@@ -351,12 +368,15 @@ export const auctionService = {
       settings.categoryConfigs.map((c) => [c.name.trim().toLowerCase(), c.lowestBasePrice])
     );
 
+    const changedPlayers: Player[] = [];
     const players = bundle.players.map((p) => {
       if (p.status === 'sold') return p;
       const baseCat = p.categorySet.replace(/\s*\(Accelerated\)\s*$/i, '').trim().toLowerCase();
       const groupBase = catPriceMap.get(baseCat);
-      if (groupBase === undefined || groupBase < 0) return p;
-      return { ...p, basePrice: groupBase };
+      if (groupBase === undefined || groupBase < 0 || groupBase === p.basePrice) return p;
+      const nextPlayer = { ...p, basePrice: groupBase };
+      changedPlayers.push(nextPlayer);
+      return nextPlayer;
     });
 
     const currentPlayer = bundle.state.currentPlayerId
@@ -366,6 +386,9 @@ export const auctionService = {
       currentPlayer && bundle.state.hammerStatus === 'bidding' && !bundle.state.leadingTeamId
         ? currentPlayer.basePrice
         : bundle.state.currentBid;
+    const nextActiveCategory =
+      bundle.state.activeCategory ?? settings.categoryConfigs[0]?.name ?? null;
+    const now = new Date().toISOString();
 
     const updated: AuctionBundle = {
       ...bundle,
@@ -380,39 +403,90 @@ export const auctionService = {
       state: {
         ...bundle.state,
         currentBid: nextBid,
-        activeCategory:
-          bundle.state.activeCategory ?? settings.categoryConfigs[0]?.name ?? null,
+        activeCategory: nextActiveCategory,
+        updatedAt: now,
       },
     };
-    await persistBundle(updated);
+    if (isSupabaseConfigured) {
+      const sb = getSupabaseClient()!;
+      const ops: PromiseLike<SupabaseResult>[] = [
+        sb
+          .from('auctions')
+          .update({
+            wallet_mode: updated.auction.walletMode,
+            rollover_category_balance: updated.auction.rolloverCategoryBalance,
+            category_configs: updated.auction.categoryConfigs ?? [],
+          })
+          .eq('id', auctionId),
+        sb
+          .from('auction_state')
+          .update({
+            current_bid: nextBid,
+            active_category: nextActiveCategory,
+            updated_at: now,
+          })
+          .eq('auction_id', auctionId),
+      ];
+      if (settings.walletMode === 'category' && teams.length > 0) {
+        ops.push(sb.from('teams').upsert(teams.map(toTeamRow)));
+      }
+      if (changedPlayers.length > 0) {
+        ops.push(sb.from('players').upsert(changedPlayers.map(toPlayerRow)));
+      }
+      await runSupabaseOps(ops, 'update category settings');
+      broadcastToSupabaseChannel(auctionId, updated);
+    } else {
+      writeLocalBundle(updated);
+    }
     return updated;
   },
 
   async setActiveCategory(
     auctionId: string,
-    categoryName: string | null
+    categoryName: string | null,
+    existingBundle?: AuctionBundle,
+    onOptimistic?: (bundle: AuctionBundle) => void
   ): Promise<AuctionBundle> {
-    const bundle = await mustGetBundle(auctionId);
+    const bundle = existingBundle ?? (await mustGetBundle(auctionId));
+    const now = new Date().toISOString();
     const updated: AuctionBundle = {
       ...bundle,
       state: {
         ...bundle.state,
         activeCategory: categoryName,
-        updatedAt: new Date().toISOString(),
+        updatedAt: now,
       },
     };
-    await persistBundle(updated);
+    onOptimistic?.(updated);
+    if (isSupabaseConfigured) {
+      broadcastToSupabaseChannel(auctionId, updated);
+      const sb = getSupabaseClient()!;
+      await runSupabaseOps(
+        [
+          sb
+            .from('auction_state')
+            .update({ active_category: categoryName, updated_at: now })
+            .eq('auction_id', auctionId),
+        ],
+        'set active category'
+      );
+    } else {
+      writeLocalBundle(updated);
+    }
     return updated;
   },
 
   async advanceToNextCategory(
     auctionId: string,
-    nextCategoryName: string
+    nextCategoryName: string,
+    existingBundle?: AuctionBundle,
+    onOptimistic?: (bundle: AuctionBundle) => void
   ): Promise<AuctionBundle> {
-    const bundle = await mustGetBundle(auctionId);
+    const bundle = existingBundle ?? (await mustGetBundle(auctionId));
     const prevCategory = bundle.state.activeCategory;
     const now = new Date().toISOString();
     let teams = bundle.teams;
+    const updatedTeams: Team[] = [];
     const extraTx: WalletTransaction[] = [];
 
     if (
@@ -440,8 +514,11 @@ export const auctionService = {
             reason: `Rollover from ${prevCategory} to ${nextCategoryName}`,
             createdAt: now,
           });
+          const nextTeam = { ...t, categoryWallets: wallets };
+          updatedTeams.push(nextTeam);
+          return nextTeam;
         }
-        return { ...t, categoryWallets: wallets };
+        return t;
       });
     }
 
@@ -459,7 +536,33 @@ export const auctionService = {
       },
       walletTransactions: [...extraTx, ...bundle.walletTransactions],
     };
-    await persistBundle(updated);
+    onOptimistic?.(updated);
+    if (isSupabaseConfigured) {
+      broadcastToSupabaseChannel(auctionId, updated);
+      const sb = getSupabaseClient()!;
+      const ops: PromiseLike<SupabaseResult>[] = [
+        sb
+          .from('auction_state')
+          .update({
+            active_category: nextCategoryName,
+            current_player_id: null,
+            current_bid: 0,
+            leading_team_id: null,
+            hammer_status: 'idle',
+            updated_at: now,
+          })
+          .eq('auction_id', auctionId),
+      ];
+      if (updatedTeams.length > 0) {
+        ops.push(sb.from('teams').upsert(updatedTeams.map(toTeamRow)));
+      }
+      if (extraTx.length > 0) {
+        ops.push(sb.from('wallet_transactions').insert(extraTx.map(toWalletTxRow)));
+      }
+      await runSupabaseOps(ops, 'advance category');
+    } else {
+      writeLocalBundle(updated);
+    }
     return updated;
   },
 
@@ -510,7 +613,13 @@ export const auctionService = {
       : [...bundle.teams, team];
 
     const updated: AuctionBundle = { ...bundle, teams };
-    await persistBundle(updated);
+    if (isSupabaseConfigured) {
+      const sb = getSupabaseClient()!;
+      await runSupabaseOps([sb.from('teams').upsert(toTeamRow(team))], 'save team');
+      broadcastToSupabaseChannel(auctionId, updated);
+    } else {
+      writeLocalBundle(updated);
+    }
     return updated;
   },
 
@@ -574,16 +683,36 @@ export const auctionService = {
       createdAt: new Date().toISOString(),
     };
 
+    const updatedTeam = {
+      ...team,
+      remainingPurse: newPurse,
+      ...(wallets ? { categoryWallets: wallets } : {}),
+    };
     const updated: AuctionBundle = {
       ...bundle,
-      teams: bundle.teams.map((t) =>
-        t.id === teamId
-          ? { ...t, remainingPurse: newPurse, ...(wallets ? { categoryWallets: wallets } : {}) }
-          : t
-      ),
+      teams: bundle.teams.map((t) => (t.id === teamId ? updatedTeam : t)),
       walletTransactions: [tx, ...bundle.walletTransactions],
     };
-    await persistBundle(updated);
+    if (isSupabaseConfigured) {
+      const sb = getSupabaseClient()!;
+      await runSupabaseOps(
+        [
+          sb
+            .from('teams')
+            .update({
+              remaining_purse: updatedTeam.remainingPurse,
+              category_wallets: updatedTeam.categoryWallets ?? {},
+            })
+            .eq('id', teamId)
+            .eq('auction_id', auctionId),
+          sb.from('wallet_transactions').insert(toWalletTxRow(tx)),
+        ],
+        'adjust team wallet'
+      );
+      broadcastToSupabaseChannel(auctionId, updated);
+    } else {
+      writeLocalBundle(updated);
+    }
     return updated;
   },
 
@@ -619,7 +748,18 @@ export const auctionService = {
       ...bundle,
       players: [...bundle.players, ...newPlayers],
     };
-    await persistBundle(updated);
+    if (isSupabaseConfigured) {
+      if (newPlayers.length > 0) {
+        const sb = getSupabaseClient()!;
+        await runSupabaseOps(
+          [sb.from('players').insert(newPlayers.map(toPlayerRow))],
+          'import players'
+        );
+      }
+      broadcastToSupabaseChannel(auctionId, updated);
+    } else {
+      writeLocalBundle(updated);
+    }
     return updated;
   },
 
@@ -668,13 +808,14 @@ export const auctionService = {
     const updated: AuctionBundle = {
       ...bundle,
       players,
-      state: {
-        ...bundle.state,
-        activeCategory: null,
-        updatedAt: new Date().toISOString(),
-      },
     };
-    await persistBundle(updated);
+    if (isSupabaseConfigured) {
+      const sb = getSupabaseClient()!;
+      await runSupabaseOps([sb.from('players').upsert(toPlayerRow(player))], 'save player');
+      broadcastToSupabaseChannel(auctionId, updated);
+    } else {
+      writeLocalBundle(updated);
+    }
     return updated;
   },
 
@@ -777,7 +918,7 @@ export const auctionService = {
         .filter((p) => p.status === 'active' && p.id !== target.id)
         .map((p) => p.id);
 
-      const ops: PromiseLike<unknown>[] = [
+      const ops: PromiseLike<SupabaseResult>[] = [
         sb.from('auctions').update({ status: 'live' }).eq('id', auctionId),
         sb.from('players').update({ status: 'active' }).eq('id', target.id),
         sb.from('auction_state').upsert({
@@ -795,7 +936,7 @@ export const auctionService = {
       if (prevActiveIds.length > 0) {
         ops.push(sb.from('players').update({ status: 'pending' }).in('id', prevActiveIds));
       }
-      await Promise.all(ops);
+      await runSupabaseOps(ops, 'bring player to block');
     } else {
       writeLocalBundle(updated);
     }
@@ -899,27 +1040,23 @@ export const auctionService = {
     if (isSupabaseConfigured) {
       broadcastToSupabaseChannel(auctionId, updated);
       const sb = getSupabaseClient()!;
-      await Promise.all([
-        sb.from('auction_state').upsert({
-          auction_id: auctionId,
-          current_player_id: currentPlayer.id,
-          current_bid: nextBid,
-          leading_team_id: teamId,
-          hammer_status: 'bidding',
-          active_category: bundle.state.activeCategory ?? null,
-          break_message: null,
-          timer_ends_at: timerEndsAt,
-          updated_at: now.toISOString(),
-        }),
-        sb.from('bids_log').insert({
-          id: bidLog.id,
-          auction_id: bidLog.auctionId,
-          player_id: bidLog.playerId,
-          team_id: bidLog.teamId,
-          amount: bidLog.amount,
-          created_at: bidLog.createdAt,
-        }),
-      ]);
+      await runSupabaseOps(
+        [
+          sb.from('auction_state').upsert({
+            auction_id: auctionId,
+            current_player_id: currentPlayer.id,
+            current_bid: nextBid,
+            leading_team_id: teamId,
+            hammer_status: 'bidding',
+            active_category: bundle.state.activeCategory ?? null,
+            break_message: null,
+            timer_ends_at: timerEndsAt,
+            updated_at: now.toISOString(),
+          }),
+          sb.from('bids_log').insert(toBidRow(bidLog)),
+        ],
+        'place bid'
+      );
     } else {
       writeLocalBundle(updated);
     }
@@ -1008,39 +1145,35 @@ export const auctionService = {
       broadcastToSupabaseChannel(auctionId, updated);
       const sb = getSupabaseClient()!;
       const updatedTeam = updated.teams.find((t) => t.id === team.id)!;
-      await Promise.all([
-        sb
-          .from('teams')
-          .update({
-            remaining_purse: updatedTeam.remainingPurse,
-            category_wallets: updatedTeam.categoryWallets ?? {},
-          })
-          .eq('id', team.id),
-        sb
-          .from('players')
-          .update({
-            status: 'sold',
-            sold_price: currentBid,
-            sold_to_team_id: team.id,
-          })
-          .eq('id', player.id),
-        sb
-          .from('auction_state')
-          .update({
-            hammer_status: 'sold',
-            timer_ends_at: null,
-            updated_at: now,
-          })
-          .eq('auction_id', auctionId),
-        sb.from('wallet_transactions').insert({
-          id: tx.id,
-          auction_id: tx.auctionId,
-          team_id: tx.teamId,
-          amount_delta: tx.amountDelta,
-          reason: tx.reason,
-          created_at: tx.createdAt,
-        }),
-      ]);
+      await runSupabaseOps(
+        [
+          sb
+            .from('teams')
+            .update({
+              remaining_purse: updatedTeam.remainingPurse,
+              category_wallets: updatedTeam.categoryWallets ?? {},
+            })
+            .eq('id', team.id),
+          sb
+            .from('players')
+            .update({
+              status: 'sold',
+              sold_price: currentBid,
+              sold_to_team_id: team.id,
+            })
+            .eq('id', player.id),
+          sb
+            .from('auction_state')
+            .update({
+              hammer_status: 'sold',
+              timer_ends_at: null,
+              updated_at: now,
+            })
+            .eq('auction_id', auctionId),
+          sb.from('wallet_transactions').insert(toWalletTxRow(tx)),
+        ],
+        'mark sold'
+      );
     } else {
       writeLocalBundle(updated);
     }
@@ -1076,39 +1209,47 @@ export const auctionService = {
     if (isSupabaseConfigured) {
       broadcastToSupabaseChannel(auctionId, updated);
       const sb = getSupabaseClient()!;
-      await Promise.all([
-        sb
-          .from('players')
-          .update({ status: 'unsold', sold_price: null, sold_to_team_id: null })
-          .eq('id', currentPlayerId),
-        sb
-          .from('auction_state')
-          .update({
-            hammer_status: 'unsold',
-            leading_team_id: null,
-            timer_ends_at: null,
-            updated_at: now,
-          })
-          .eq('auction_id', auctionId),
-      ]);
+      await runSupabaseOps(
+        [
+          sb
+            .from('players')
+            .update({ status: 'unsold', sold_price: null, sold_to_team_id: null })
+            .eq('id', currentPlayerId),
+          sb
+            .from('auction_state')
+            .update({
+              hammer_status: 'unsold',
+              leading_team_id: null,
+              timer_ends_at: null,
+              updated_at: now,
+            })
+            .eq('auction_id', auctionId),
+        ],
+        'mark unsold'
+      );
     } else {
       writeLocalBundle(updated);
     }
     return updated;
   },
 
-  async skipPlayer(auctionId: string): Promise<AuctionBundle> {
-    const bundle = await mustGetBundle(auctionId);
+  async skipPlayer(
+    auctionId: string,
+    existingBundle?: AuctionBundle,
+    onOptimistic?: (bundle: AuctionBundle) => void
+  ): Promise<AuctionBundle> {
+    const bundle = existingBundle ?? (await mustGetBundle(auctionId));
     const { currentPlayerId } = bundle.state;
     if (!currentPlayerId) throw new Error('No active player');
 
     const maxOrder = bundle.players.reduce((m, p) => Math.max(m, p.sortOrder), 0);
+    const nextOrder = maxOrder + 1;
     const now = new Date().toISOString();
     const updated: AuctionBundle = {
       ...bundle,
       players: bundle.players.map((p) =>
         p.id === currentPlayerId
-          ? { ...p, status: 'pending', sortOrder: maxOrder + 1 }
+          ? { ...p, status: 'pending', sortOrder: nextOrder }
           : p
       ),
       state: {
@@ -1122,12 +1263,43 @@ export const auctionService = {
         updatedAt: now,
       },
     };
-    await persistBundle(updated);
+    onOptimistic?.(updated);
+    if (isSupabaseConfigured) {
+      broadcastToSupabaseChannel(auctionId, updated);
+      const sb = getSupabaseClient()!;
+      await runSupabaseOps(
+        [
+          sb
+            .from('players')
+            .update({ status: 'pending', sort_order: nextOrder })
+            .eq('id', currentPlayerId)
+            .eq('auction_id', auctionId),
+          sb
+            .from('auction_state')
+            .update({
+              current_player_id: null,
+              current_bid: 0,
+              leading_team_id: null,
+              hammer_status: 'idle',
+              timer_ends_at: null,
+              updated_at: now,
+            })
+            .eq('auction_id', auctionId),
+        ],
+        'skip player'
+      );
+    } else {
+      writeLocalBundle(updated);
+    }
     return updated;
   },
 
-  async undoLastBid(auctionId: string): Promise<AuctionBundle> {
-    const bundle = await mustGetBundle(auctionId);
+  async undoLastBid(
+    auctionId: string,
+    existingBundle?: AuctionBundle,
+    onOptimistic?: (bundle: AuctionBundle) => void
+  ): Promise<AuctionBundle> {
+    const bundle = existingBundle ?? (await mustGetBundle(auctionId));
     const { currentPlayerId, hammerStatus } = bundle.state;
     if (!currentPlayerId || hammerStatus !== 'bidding') {
       throw new Error('Can only undo bids while bidding is active');
@@ -1141,23 +1313,54 @@ export const auctionService = {
     const [removedBid, ...remainingPlayerBids] = playerBids;
     const player = bundle.players.find((p) => p.id === currentPlayerId)!;
     const prevBid = remainingPlayerBids[0];
+    const now = new Date().toISOString();
+    const nextBidAmount = prevBid ? prevBid.amount : player.basePrice;
+    const nextLeadingTeamId = prevBid ? prevBid.teamId : null;
 
     const updated: AuctionBundle = {
       ...bundle,
       bidsLog: bundle.bidsLog.filter((b) => b.id !== removedBid.id),
       state: {
         ...bundle.state,
-        currentBid: prevBid ? prevBid.amount : player.basePrice,
-        leadingTeamId: prevBid ? prevBid.teamId : null,
-        updatedAt: new Date().toISOString(),
+        currentBid: nextBidAmount,
+        leadingTeamId: nextLeadingTeamId,
+        updatedAt: now,
       },
     };
-    await persistBundle(updated);
+    onOptimistic?.(updated);
+    if (isSupabaseConfigured) {
+      broadcastToSupabaseChannel(auctionId, updated);
+      const sb = getSupabaseClient()!;
+      await runSupabaseOps(
+        [
+          sb
+            .from('bids_log')
+            .delete()
+            .eq('id', removedBid.id)
+            .eq('auction_id', auctionId),
+          sb
+            .from('auction_state')
+            .update({
+              current_bid: nextBidAmount,
+              leading_team_id: nextLeadingTeamId,
+              updated_at: now,
+            })
+            .eq('auction_id', auctionId),
+        ],
+        'undo last bid'
+      );
+    } else {
+      writeLocalBundle(updated);
+    }
     return updated;
   },
 
-  async undoLastSale(auctionId: string): Promise<AuctionBundle> {
-    const bundle = await mustGetBundle(auctionId);
+  async undoLastSale(
+    auctionId: string,
+    existingBundle?: AuctionBundle,
+    onOptimistic?: (bundle: AuctionBundle) => void
+  ): Promise<AuctionBundle> {
+    const bundle = existingBundle ?? (await mustGetBundle(auctionId));
     const { currentPlayerId, hammerStatus } = bundle.state;
     if (!currentPlayerId || hammerStatus !== 'sold') {
       throw new Error('Can only undo the just-completed sale');
@@ -1236,7 +1439,37 @@ export const auctionService = {
       },
       walletTransactions: [refundTx, ...bundle.walletTransactions],
     };
-    await persistBundle(updated);
+    onOptimistic?.(updated);
+    if (isSupabaseConfigured) {
+      broadcastToSupabaseChannel(auctionId, updated);
+      const sb = getSupabaseClient()!;
+      const refundedTeam = updated.teams.find((t) => t.id === player.soldToTeamId)!;
+      await runSupabaseOps(
+        [
+          sb
+            .from('teams')
+            .update({
+              remaining_purse: refundedTeam.remainingPurse,
+              category_wallets: refundedTeam.categoryWallets ?? {},
+            })
+            .eq('id', refundedTeam.id)
+            .eq('auction_id', auctionId),
+          sb
+            .from('players')
+            .update({ status: 'active', sold_price: null, sold_to_team_id: null })
+            .eq('id', player.id)
+            .eq('auction_id', auctionId),
+          sb
+            .from('auction_state')
+            .update({ hammer_status: 'bidding', updated_at: now })
+            .eq('auction_id', auctionId),
+          sb.from('wallet_transactions').insert(toWalletTxRow(refundTx)),
+        ],
+        'undo last sale'
+      );
+    } else {
+      writeLocalBundle(updated);
+    }
     return updated;
   },
 
@@ -1248,21 +1481,25 @@ export const auctionService = {
     const bundle = await mustGetBundle(auctionId);
     const idSet = new Set(playerIds);
     const factor = Math.max(0, Math.min(100, discountPercent)) / 100;
+    const now = new Date().toISOString();
 
+    const requeuedPlayers: Player[] = [];
     const players = bundle.players.map((p) => {
       if (!idSet.has(p.id)) return p;
       const discounted = Math.max(
         bundle.auction.lowestBasePrice,
         Math.round(p.basePrice * (1 - factor))
       );
-      return {
+      const nextP: Player = {
         ...p,
-        status: 'pending' as const,
+        status: 'pending',
         basePrice: factor > 0 ? discounted : p.basePrice,
         categorySet: p.categorySet.includes('Accelerated')
           ? p.categorySet
           : `${p.categorySet} (Accelerated)`,
       };
+      requeuedPlayers.push(nextP);
+      return nextP;
     });
 
     const updated: AuctionBundle = {
@@ -1271,15 +1508,35 @@ export const auctionService = {
       state: {
         ...bundle.state,
         activeCategory: null,
-        updatedAt: new Date().toISOString(),
+        updatedAt: now,
       },
     };
-    await persistBundle(updated);
+    if (isSupabaseConfigured) {
+      const sb = getSupabaseClient()!;
+      const ops: PromiseLike<SupabaseResult>[] = [
+        sb
+          .from('auction_state')
+          .update({ active_category: null, updated_at: now })
+          .eq('auction_id', auctionId),
+      ];
+      if (requeuedPlayers.length > 0) {
+        ops.push(sb.from('players').upsert(requeuedPlayers.map(toPlayerRow)));
+      }
+      await runSupabaseOps(ops, 'queue accelerated round');
+      broadcastToSupabaseChannel(auctionId, updated);
+    } else {
+      writeLocalBundle(updated);
+    }
     return updated;
   },
 
-  async startBreak(auctionId: string, message = 'Dinner Break'): Promise<AuctionBundle> {
-    const bundle = await mustGetBundle(auctionId);
+  async startBreak(
+    auctionId: string,
+    message = 'Dinner Break',
+    existingBundle?: AuctionBundle,
+    onOptimistic?: (bundle: AuctionBundle) => void
+  ): Promise<AuctionBundle> {
+    const bundle = existingBundle ?? (await mustGetBundle(auctionId));
     const now = new Date().toISOString();
     const updated: AuctionBundle = {
       ...bundle,
@@ -1296,12 +1553,40 @@ export const auctionService = {
         updatedAt: now,
       },
     };
-    await persistBundle(updated);
+    onOptimistic?.(updated);
+    if (isSupabaseConfigured) {
+      broadcastToSupabaseChannel(auctionId, updated);
+      const sb = getSupabaseClient()!;
+      await runSupabaseOps(
+        [
+          sb.from('auctions').update({ status: 'paused' }).eq('id', auctionId),
+          sb
+            .from('auction_state')
+            .update({
+              current_player_id: null,
+              current_bid: 0,
+              leading_team_id: null,
+              hammer_status: 'break',
+              break_message: message,
+              timer_ends_at: null,
+              updated_at: now,
+            })
+            .eq('auction_id', auctionId),
+        ],
+        'start break'
+      );
+    } else {
+      writeLocalBundle(updated);
+    }
     return updated;
   },
 
-  async endBreak(auctionId: string): Promise<AuctionBundle> {
-    const bundle = await mustGetBundle(auctionId);
+  async endBreak(
+    auctionId: string,
+    existingBundle?: AuctionBundle,
+    onOptimistic?: (bundle: AuctionBundle) => void
+  ): Promise<AuctionBundle> {
+    const bundle = existingBundle ?? (await mustGetBundle(auctionId));
     const now = new Date().toISOString();
     const updated: AuctionBundle = {
       ...bundle,
@@ -1313,12 +1598,36 @@ export const auctionService = {
         updatedAt: now,
       },
     };
-    await persistBundle(updated);
+    onOptimistic?.(updated);
+    if (isSupabaseConfigured) {
+      broadcastToSupabaseChannel(auctionId, updated);
+      const sb = getSupabaseClient()!;
+      await runSupabaseOps(
+        [
+          sb.from('auctions').update({ status: 'live' }).eq('id', auctionId),
+          sb
+            .from('auction_state')
+            .update({
+              hammer_status: 'idle',
+              break_message: null,
+              updated_at: now,
+            })
+            .eq('auction_id', auctionId),
+        ],
+        'end break'
+      );
+    } else {
+      writeLocalBundle(updated);
+    }
     return updated;
   },
 
-  async endAuction(auctionId: string): Promise<AuctionBundle> {
-    const bundle = await mustGetBundle(auctionId);
+  async endAuction(
+    auctionId: string,
+    existingBundle?: AuctionBundle,
+    onOptimistic?: (bundle: AuctionBundle) => void
+  ): Promise<AuctionBundle> {
+    const bundle = existingBundle ?? (await mustGetBundle(auctionId));
     const now = new Date().toISOString();
     const updated: AuctionBundle = {
       ...bundle,
@@ -1335,33 +1644,41 @@ export const auctionService = {
         updatedAt: now,
       },
     };
+    onOptimistic?.(updated);
     if (isSupabaseConfigured) {
       broadcastToSupabaseChannel(auctionId, updated);
       const sb = getSupabaseClient()!;
-      await Promise.all([
-        sb.from('auctions').update({ status: 'completed' }).eq('id', auctionId),
-        sb
-          .from('auction_state')
-          .update({
-            current_player_id: null,
-            current_bid: 0,
-            leading_team_id: null,
-            hammer_status: 'idle',
-            active_category: null,
-            break_message: null,
-            timer_ends_at: null,
-            updated_at: now,
-          })
-          .eq('auction_id', auctionId),
-      ]);
+      await runSupabaseOps(
+        [
+          sb.from('auctions').update({ status: 'completed' }).eq('id', auctionId),
+          sb
+            .from('auction_state')
+            .update({
+              current_player_id: null,
+              current_bid: 0,
+              leading_team_id: null,
+              hammer_status: 'idle',
+              active_category: null,
+              break_message: null,
+              timer_ends_at: null,
+              updated_at: now,
+            })
+            .eq('auction_id', auctionId),
+        ],
+        'end auction'
+      );
     } else {
       writeLocalBundle(updated);
     }
     return updated;
   },
 
-  async reopenAuction(auctionId: string): Promise<AuctionBundle> {
-    const bundle = await mustGetBundle(auctionId);
+  async reopenAuction(
+    auctionId: string,
+    existingBundle?: AuctionBundle,
+    onOptimistic?: (bundle: AuctionBundle) => void
+  ): Promise<AuctionBundle> {
+    const bundle = existingBundle ?? (await mustGetBundle(auctionId));
     const now = new Date().toISOString();
     const updated: AuctionBundle = {
       ...bundle,
@@ -1371,18 +1688,26 @@ export const auctionService = {
         updatedAt: now,
       },
     };
+    onOptimistic?.(updated);
     if (isSupabaseConfigured) {
       broadcastToSupabaseChannel(auctionId, updated);
       const sb = getSupabaseClient()!;
-      await sb.from('auctions').update({ status: 'live' }).eq('id', auctionId);
+      await runSupabaseOps(
+        [sb.from('auctions').update({ status: 'live' }).eq('id', auctionId)],
+        'reopen auction'
+      );
     } else {
       writeLocalBundle(updated);
     }
     return updated;
   },
 
-  async setUpcomingPromoMode(auctionId: string): Promise<AuctionBundle> {
-    const bundle = await mustGetBundle(auctionId);
+  async setUpcomingPromoMode(
+    auctionId: string,
+    existingBundle?: AuctionBundle,
+    onOptimistic?: (bundle: AuctionBundle) => void
+  ): Promise<AuctionBundle> {
+    const bundle = existingBundle ?? (await mustGetBundle(auctionId));
     const now = new Date().toISOString();
     const players = bundle.players.map((p) =>
       p.status === 'active' ? { ...p, status: 'pending' as const } : p
@@ -1402,11 +1727,12 @@ export const auctionService = {
         updatedAt: now,
       },
     };
+    onOptimistic?.(updated);
     if (isSupabaseConfigured) {
       broadcastToSupabaseChannel(auctionId, updated);
       const sb = getSupabaseClient()!;
       const activeIds = bundle.players.filter((p) => p.status === 'active').map((p) => p.id);
-      const ops: PromiseLike<unknown>[] = [
+      const ops: PromiseLike<SupabaseResult>[] = [
         sb.from('auctions').update({ status: 'draft' }).eq('id', auctionId),
         sb
           .from('auction_state')
@@ -1424,7 +1750,7 @@ export const auctionService = {
       if (activeIds.length > 0) {
         ops.push(sb.from('players').update({ status: 'pending' }).in('id', activeIds));
       }
-      await Promise.all(ops);
+      await runSupabaseOps(ops, 'enter promo mode');
     } else {
       writeLocalBundle(updated);
     }
@@ -1439,15 +1765,46 @@ export const auctionService = {
       const sb = getSupabaseClient()!;
       let timer: number | null = null;
       let lastBroadcastAt = 0;
+      let fetchSeq = 0;
+      let hasSubscribedOnce = false;
+      let hiddenAt = 0;
+
+      const latestBroadcastAt = () =>
+        Math.max(lastBroadcastAt, lastLocalBroadcastAt.get(auctionId) ?? 0);
+
+      const runFetch = async () => {
+        const seq = ++fetchSeq;
+        try {
+          const b = await fetchBundleFromSupabase(auctionId);
+          // Drop stale DB fetch if a newer broadcast or fetch completed while in flight
+          if (b && seq === fetchSeq) {
+            callback(b);
+          }
+        } catch {
+          // Ignore transient network blips; next broadcast/reconnect resyncs
+        }
+      };
 
       const refresh = () => {
-        if (Date.now() - lastBroadcastAt < 2500) return;
-        if (timer !== null) window.clearTimeout(timer);
-        timer = window.setTimeout(async () => {
-          if (Date.now() - lastBroadcastAt < 2500) return;
-          const b = await fetchBundleFromSupabase(auctionId);
-          if (b) callback(b);
-        }, 120);
+        if (Date.now() - latestBroadcastAt() < 2500) return;
+        if (timer !== null) clearTimeout(timer);
+        // Jitter fallback DB fetch so spectators don't stampede Postgres simultaneously
+        const delayMs = 250 + Math.floor(Math.random() * 250);
+        timer = Number(
+          setTimeout(() => {
+            if (Date.now() - latestBroadcastAt() < 2500) return;
+            void runFetch();
+          }, delayMs)
+        );
+      };
+
+      const syncNow = () => {
+        if (timer !== null) clearTimeout(timer);
+        timer = Number(
+          setTimeout(() => {
+            void runFetch();
+          }, 80)
+        );
       };
 
       const sub = sb
@@ -1455,10 +1812,16 @@ export const auctionService = {
         .on('broadcast', { event: 'bundle' }, (msg) => {
           const payload = msg.payload as AuctionBundle | undefined;
           if (payload?.auction?.id === auctionId) {
+            fetchSeq += 1;
             lastBroadcastAt = Date.now();
             callback(payload);
           }
         })
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'auctions', filter: `id=eq.${auctionId}` },
+          refresh
+        )
         .on(
           'postgres_changes',
           { event: '*', schema: 'public', table: 'auction_state', filter: `auction_id=eq.${auctionId}` },
@@ -1479,13 +1842,40 @@ export const auctionService = {
           { event: '*', schema: 'public', table: 'bids_log', filter: `auction_id=eq.${auctionId}` },
           refresh
         )
-        .subscribe();
+        .subscribe((status) => {
+          if (status === 'SUBSCRIBED') {
+            if (hasSubscribedOnce) syncNow();
+            hasSubscribedOnce = true;
+          }
+        });
+
+      const onVisibilityChange = () => {
+        if (typeof document === 'undefined') return;
+        if (document.visibilityState === 'hidden') {
+          hiddenAt = Date.now();
+        } else if (document.visibilityState === 'visible') {
+          if (hiddenAt > 0 && Date.now() - hiddenAt > 1500) {
+            syncNow();
+          }
+          hiddenAt = 0;
+        }
+      };
+
+      if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', onVisibilityChange);
+      }
+      window.addEventListener?.('online', syncNow);
 
       activeSupabaseChannels.set(auctionId, sub);
 
       return () => {
-        if (timer !== null) window.clearTimeout(timer);
+        if (timer !== null) clearTimeout(timer);
+        if (typeof document !== 'undefined') {
+          document.removeEventListener('visibilitychange', onVisibilityChange);
+        }
+        window.removeEventListener?.('online', syncNow);
         activeSupabaseChannels.delete(auctionId);
+        lastLocalBroadcastAt.delete(auctionId);
         sb.removeChannel(sub);
       };
     }
@@ -1533,13 +1923,16 @@ export const auctionService = {
   },
 
   async uploadMedia(file: File, folder: string): Promise<string> {
+    const processed = await compressImageForUpload(file);
+
     if (isSupabaseConfigured) {
       const sb = getSupabaseClient()!;
-      const path = `${folder}/${Date.now()}-${file.name.replace(/[^a-z0-9.]/gi, '_')}`;
-      const { error } = await sb.storage.from('auction-media').upload(path, file, {
+      const path = `${folder}/${Date.now()}-${processed.name.replace(/[^a-z0-9.]/gi, '_')}`;
+      const { error } = await sb.storage.from('auction-media').upload(path, processed, {
         upsert: true,
+        contentType: processed.type || undefined,
       });
-      if (error) throw error;
+      if (error) throw new Error(`Upload failed: ${error.message}`);
       const { data } = sb.storage.from('auction-media').getPublicUrl(path);
       return data.publicUrl;
     }
@@ -1548,10 +1941,115 @@ export const auctionService = {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result));
       reader.onerror = () => reject(new Error('Failed to read image file'));
-      reader.readAsDataURL(file);
+      reader.readAsDataURL(processed);
     });
   },
+
+  broadcastSnapshot(bundle: AuctionBundle): void {
+    if (isSupabaseConfigured) {
+      broadcastToSupabaseChannel(bundle.auction.id, bundle);
+    }
+  },
 };
+
+interface SupabaseResult {
+  error: { message: string } | null;
+}
+
+function assertSupabaseResult(res: SupabaseResult | null | undefined, context: string): void {
+  if (res?.error) {
+    throw new Error(`Supabase ${context} error: ${res.error.message}`);
+  }
+}
+
+async function runSupabaseOps(
+  ops: readonly PromiseLike<SupabaseResult>[],
+  context: string
+): Promise<void> {
+  const results = await Promise.all(ops);
+  for (const res of results) {
+    assertSupabaseResult(res, context);
+  }
+}
+
+function toAuctionRow(a: Auction) {
+  return {
+    id: a.id,
+    name: a.name,
+    tagline: a.tagline,
+    main_sponsors: a.mainSponsors || null,
+    scheduled_at: a.scheduledAt || null,
+    logo_url: a.logoUrl,
+    currency_label: a.currencyLabel,
+    default_purse: a.defaultPurse,
+    min_squad_size: a.minSquadSize,
+    max_squad_size: a.maxSquadSize,
+    lowest_base_price: a.lowestBasePrice,
+    increment_rules: a.incrementRules,
+    timer_seconds: a.timerSeconds,
+    status: a.status,
+    wallet_mode: a.walletMode ?? 'shared',
+    rollover_category_balance: a.rolloverCategoryBalance ?? false,
+    category_configs: a.categoryConfigs ?? [],
+    admin_pin: a.adminPin,
+    created_at: a.createdAt,
+  };
+}
+
+function toTeamRow(t: Team) {
+  return {
+    id: t.id,
+    auction_id: t.auctionId,
+    name: t.name,
+    short_code: t.shortCode,
+    color_hex: t.colorHex,
+    logo_url: t.logoUrl,
+    owner_name: t.ownerName,
+    initial_purse: t.initialPurse,
+    remaining_purse: t.remainingPurse,
+    category_wallets: t.categoryWallets ?? {},
+    share_token: t.shareToken,
+  };
+}
+
+function toPlayerRow(p: Player) {
+  return {
+    id: p.id,
+    auction_id: p.auctionId,
+    name: p.name,
+    role: p.role,
+    category_set: p.categorySet,
+    base_price: p.basePrice,
+    photo_url: p.photoUrl,
+    stats: p.stats,
+    status: p.status,
+    sold_price: p.soldPrice,
+    sold_to_team_id: p.soldToTeamId,
+    sort_order: p.sortOrder,
+  };
+}
+
+function toBidRow(b: BidLog) {
+  return {
+    id: b.id,
+    auction_id: b.auctionId,
+    player_id: b.playerId,
+    team_id: b.teamId,
+    amount: b.amount,
+    created_at: b.createdAt,
+  };
+}
+
+function toWalletTxRow(tx: WalletTransaction) {
+  return {
+    id: tx.id,
+    auction_id: tx.auctionId,
+    team_id: tx.teamId,
+    amount_delta: tx.amountDelta,
+    reason: tx.reason,
+    created_at: tx.createdAt,
+  };
+}
 
 async function mustGetBundle(auctionId: string): Promise<AuctionBundle> {
   const bundle = await auctionService.getAuctionBundle(auctionId);
@@ -1560,24 +2058,17 @@ async function mustGetBundle(auctionId: string): Promise<AuctionBundle> {
 }
 
 const activeSupabaseChannels = new Map<string, ReturnType<NonNullable<ReturnType<typeof getSupabaseClient>>['channel']>>();
+const lastLocalBroadcastAt = new Map<string, number>();
 
 function broadcastToSupabaseChannel(auctionId: string, bundle: AuctionBundle): void {
   const ch = activeSupabaseChannels.get(auctionId);
   if (!ch) return;
+  lastLocalBroadcastAt.set(auctionId, Date.now());
   void ch.send({
     type: 'broadcast',
     event: 'bundle',
     payload: bundle,
   });
-}
-
-async function persistBundle(bundle: AuctionBundle): Promise<void> {
-  if (isSupabaseConfigured) {
-    await saveBundleToSupabase(bundle);
-    broadcastToSupabaseChannel(bundle.auction.id, bundle);
-  } else {
-    writeLocalBundle(bundle);
-  }
 }
 
 function mapAuctionFromDb(row: Record<string, unknown>): Auction {
@@ -1606,12 +2097,13 @@ function mapAuctionFromDb(row: Record<string, unknown>): Auction {
 
 async function fetchBundleFromSupabase(auctionId: string): Promise<AuctionBundle | null> {
   const sb = getSupabaseClient()!;
-  const { data: auctionRow } = await sb
+  const { data: auctionRow, error: auctionErr } = await sb
     .from('auctions')
     .select('*')
     .eq('id', auctionId)
     .maybeSingle();
 
+  assertSupabaseResult({ error: auctionErr }, 'fetch auction');
   if (!auctionRow) return null;
 
   const [teamsRes, playersRes, stateRes, bidsRes, txRes] = await Promise.all([
@@ -1631,6 +2123,12 @@ async function fetchBundleFromSupabase(auctionId: string): Promise<AuctionBundle
       .order('created_at', { ascending: false })
       .limit(100),
   ]);
+
+  assertSupabaseResult(teamsRes, 'fetch teams');
+  assertSupabaseResult(playersRes, 'fetch players');
+  assertSupabaseResult(stateRes, 'fetch state');
+  assertSupabaseResult(bidsRes, 'fetch bids');
+  assertSupabaseResult(txRes, 'fetch wallet transactions');
 
   return {
     auction: mapAuctionFromDb(auctionRow),
@@ -1703,107 +2201,36 @@ async function fetchBundleFromSupabase(auctionId: string): Promise<AuctionBundle
 
 async function saveBundleToSupabase(bundle: AuctionBundle): Promise<void> {
   const sb = getSupabaseClient()!;
-  const a = bundle.auction;
-  const { error: aErr } = await sb.from('auctions').upsert({
-    id: a.id,
-    name: a.name,
-    tagline: a.tagline,
-    main_sponsors: a.mainSponsors || null,
-    scheduled_at: a.scheduledAt || null,
-    logo_url: a.logoUrl,
-    currency_label: a.currencyLabel,
-    default_purse: a.defaultPurse,
-    min_squad_size: a.minSquadSize,
-    max_squad_size: a.maxSquadSize,
-    lowest_base_price: a.lowestBasePrice,
-    increment_rules: a.incrementRules,
-    timer_seconds: a.timerSeconds,
-    status: a.status,
-    wallet_mode: a.walletMode ?? 'shared',
-    rollover_category_balance: a.rolloverCategoryBalance ?? false,
-    category_configs: a.categoryConfigs ?? [],
-    admin_pin: a.adminPin,
-    created_at: a.createdAt,
-  });
-  if (aErr) throw new Error(`Supabase auctions error: ${aErr.message}`);
+  assertSupabaseResult(await sb.from('auctions').upsert(toAuctionRow(bundle.auction)), 'auctions');
+
+  const ops: PromiseLike<SupabaseResult>[] = [
+    sb.from('auction_state').upsert({
+      auction_id: bundle.state.auctionId,
+      current_player_id: bundle.state.currentPlayerId,
+      current_bid: bundle.state.currentBid,
+      leading_team_id: bundle.state.leadingTeamId,
+      hammer_status: bundle.state.hammerStatus,
+      active_category: bundle.state.activeCategory ?? null,
+      break_message: bundle.state.breakMessage ?? null,
+      timer_ends_at: bundle.state.timerEndsAt,
+      updated_at: bundle.state.updatedAt,
+    }),
+  ];
 
   if (bundle.teams.length > 0) {
-    const { error: tErr } = await sb.from('teams').upsert(
-      bundle.teams.map((t) => ({
-        id: t.id,
-        auction_id: t.auctionId,
-        name: t.name,
-        short_code: t.shortCode,
-        color_hex: t.colorHex,
-        logo_url: t.logoUrl,
-        owner_name: t.ownerName,
-        initial_purse: t.initialPurse,
-        remaining_purse: t.remainingPurse,
-        category_wallets: t.categoryWallets ?? {},
-        share_token: t.shareToken,
-      }))
-    );
-    if (tErr) throw new Error(`Supabase teams error: ${tErr.message}`);
+    ops.push(sb.from('teams').upsert(bundle.teams.map(toTeamRow)));
   }
-
   if (bundle.players.length > 0) {
-    const { error: pErr } = await sb.from('players').upsert(
-      bundle.players.map((p) => ({
-        id: p.id,
-        auction_id: p.auctionId,
-        name: p.name,
-        role: p.role,
-        category_set: p.categorySet,
-        base_price: p.basePrice,
-        photo_url: p.photoUrl,
-        stats: p.stats,
-        status: p.status,
-        sold_price: p.soldPrice,
-        sold_to_team_id: p.soldToTeamId,
-        sort_order: p.sortOrder,
-      }))
-    );
-    if (pErr) throw new Error(`Supabase players error: ${pErr.message}`);
+    ops.push(sb.from('players').upsert(bundle.players.map(toPlayerRow)));
   }
-
-  const { error: sErr } = await sb.from('auction_state').upsert({
-    auction_id: bundle.state.auctionId,
-    current_player_id: bundle.state.currentPlayerId,
-    current_bid: bundle.state.currentBid,
-    leading_team_id: bundle.state.leadingTeamId,
-    hammer_status: bundle.state.hammerStatus,
-    active_category: bundle.state.activeCategory ?? null,
-    break_message: bundle.state.breakMessage ?? null,
-    timer_ends_at: bundle.state.timerEndsAt,
-    updated_at: bundle.state.updatedAt,
-  });
-  if (sErr) throw new Error(`Supabase state error: ${sErr.message}`);
-
   if (bundle.bidsLog.length > 0) {
-    const { error: bErr } = await sb.from('bids_log').upsert(
-      bundle.bidsLog.slice(0, 20).map((b) => ({
-        id: b.id,
-        auction_id: b.auctionId,
-        player_id: b.playerId,
-        team_id: b.teamId,
-        amount: b.amount,
-        created_at: b.createdAt,
-      }))
+    ops.push(sb.from('bids_log').upsert(bundle.bidsLog.slice(0, 20).map(toBidRow)));
+  }
+  if (bundle.walletTransactions.length > 0) {
+    ops.push(
+      sb.from('wallet_transactions').upsert(bundle.walletTransactions.slice(0, 20).map(toWalletTxRow))
     );
-    if (bErr) throw new Error(`Supabase bids error: ${bErr.message}`);
   }
 
-  if (bundle.walletTransactions.length > 0) {
-    const { error: wErr } = await sb.from('wallet_transactions').upsert(
-      bundle.walletTransactions.slice(0, 20).map((tx) => ({
-        id: tx.id,
-        auction_id: tx.auctionId,
-        team_id: tx.teamId,
-        amount_delta: tx.amountDelta,
-        reason: tx.reason,
-        created_at: tx.createdAt,
-      }))
-    );
-    if (wErr) throw new Error(`Supabase wallet tx error: ${wErr.message}`);
-  }
+  await runSupabaseOps(ops, 'save bundle');
 }

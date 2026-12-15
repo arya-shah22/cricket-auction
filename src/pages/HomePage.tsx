@@ -42,6 +42,7 @@ export function HomePage({ initialPrompt = false }: { initialPrompt?: boolean })
   const [maxSquadSize, setMaxSquadSize] = useState(15);
   const [adminPin, setAdminPin] = useState('1234');
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
   const [creating, setCreating] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -63,13 +64,22 @@ export function HomePage({ initialPrompt = false }: { initialPrompt?: boolean })
 
   const handleLogoUpload = async (file: File | undefined) => {
     if (!file) return;
-    const url = await auctionService.uploadMedia(file, 'logos');
-    setLogoUrl(url);
+    setActionError(null);
+    setUploadingLogo(true);
+    try {
+      const url = await auctionService.uploadMedia(file, 'logos');
+      setLogoUrl(url);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Logo upload failed');
+    } finally {
+      setUploadingLogo(false);
+    }
   };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
+    setActionError(null);
     setCreating(true);
     try {
       const created = await auctionService.createAuction({
@@ -86,6 +96,8 @@ export function HomePage({ initialPrompt = false }: { initialPrompt?: boolean })
         adminPin,
       });
       navigate(`/admin/${created.auction.id}`);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to create auction');
     } finally {
       setCreating(false);
     }
@@ -356,21 +368,23 @@ export function HomePage({ initialPrompt = false }: { initialPrompt?: boolean })
               <div>
                 <label className="block text-xs font-medium text-slate-400 mb-1">
                   Tournament Logo (Optional)
+                  {uploadingLogo && <span className="ml-2 text-amber-300">Uploading...</span>}
                 </label>
                 <input
                   type="file"
                   accept="image/*"
-                  onChange={(e) => handleLogoUpload(e.target.files?.[0])}
-                  className="w-full text-xs text-slate-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-red-600 file:text-white"
+                  disabled={uploadingLogo}
+                  onChange={(e) => void handleLogoUpload(e.target.files?.[0])}
+                  className="w-full text-xs text-slate-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-red-600 file:text-white disabled:opacity-50"
                 />
               </div>
               <div className="flex items-end">
                 <button
                   type="submit"
-                  disabled={creating}
+                  disabled={creating || uploadingLogo}
                   className="w-full py-2.5 px-4 rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold text-sm transition cursor-pointer disabled:opacity-50"
                 >
-                  {creating ? 'Creating...' : 'Create & Open Admin Console'}
+                  {creating ? 'Creating...' : uploadingLogo ? 'Uploading Logo...' : 'Create & Open Admin Console'}
                 </button>
               </div>
             </form>

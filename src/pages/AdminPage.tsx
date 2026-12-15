@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   Activity,
@@ -34,21 +34,15 @@ import { RoleBadge } from '../components/RoleBadge';
 import { SponsorsEditor } from '../components/SponsorsEditor';
 import {
   PRESET_BID_JUMPS,
+  buildTeamShareText,
   canTeamBid,
   findCategoryConfig,
   formatCurrency,
   formatScheduledAt,
   getNextBidAmount,
 } from '../engine/auctionMath';
-import {
-  buildTeamShareText,
-  downloadPlayerTemplate,
-  exportAuctionToExcel,
-  exportSingleTeamToExcel,
-  parsePlayerExcelFile,
-  type ExcelParseResult,
-} from '../engine/excelUtils';
-import type { AuctionBundle, CategoryConfig, PlayerRole, WalletMode } from '../engine/types';
+import type { ExcelParseResult } from '../engine/excelUtils';
+import type { AuctionBundle, CategoryConfig, PlayerRole, PlayerStats, WalletMode } from '../engine/types';
 import { useAuctionBundle } from '../hooks/useAuctionBundle';
 import { auctionService } from '../services/auctionService';
 import { SOUND_CATALOG, playSound, unlockAudio } from '../utils/soundEffects';
@@ -104,11 +98,19 @@ export function AdminPage() {
   const [pName, setPName] = useState('');
   const [pRole, setPRole] = useState<PlayerRole>('Batsman');
   const [pSet, setPSet] = useState('Gold');
+  const [pVillage, setPVillage] = useState('');
+  const [pAge, setPAge] = useState('');
+  const [pMobile, setPMobile] = useState('');
+  const [pFormNo, setPFormNo] = useState('');
   const [pPhotoUrl, setPPhotoUrl] = useState<string | null>(null);
   const [editingPlayerId, setEditingPlayerId] = useState<string | null>(null);
   const [editPName, setEditPName] = useState('');
   const [editPRole, setEditPRole] = useState<PlayerRole>('Batsman');
   const [editPSet, setEditPSet] = useState('');
+  const [editPVillage, setEditPVillage] = useState('');
+  const [editPAge, setEditPAge] = useState('');
+  const [editPMobile, setEditPMobile] = useState('');
+  const [editPFormNo, setEditPFormNo] = useState('');
   const [editPPhotoUrl, setEditPPhotoUrl] = useState<string | null>(null);
   const [excelPreview, setExcelPreview] = useState<ExcelParseResult | null>(null);
 
@@ -122,11 +124,48 @@ export function AdminPage() {
   const [walletCatTarget, setWalletCatTarget] = useState<string>('');
   const [editMainSponsors, setEditMainSponsors] = useState<string | null>(null);
   const [editScheduledAt, setEditScheduledAt] = useState<string | null>(null);
+  const [uploadingField, setUploadingField] = useState<string | null>(null);
+
+  const handleMediaUpload = async (
+    fieldKey: string,
+    file: File | undefined,
+    folder: string,
+    onUploaded: (url: string) => void | Promise<void>
+  ) => {
+    if (!file) return;
+    setUploadingField(fieldKey);
+    try {
+      const url = await auctionService.uploadMedia(file, folder);
+      await onUploaded(url);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Image upload failed');
+    } finally {
+      setUploadingField((cur) => (cur === fieldKey ? null : cur));
+    }
+  };
+
+  const bundleRef = useRef<AuctionBundle | null>(bundle);
+  bundleRef.current = bundle;
+  const actionQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const inFlightKeysRef = useRef<Set<string>>(new Set());
+  const toastTimerRef = useRef<number | null>(null);
 
   const notify = (msg: string) => {
     setToast(msg);
-    window.setTimeout(() => setToast(null), 3000);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 3000);
   };
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   const copyLink = async (key: string, path: string) => {
     const url = `${window.location.origin}${path}`;
@@ -309,21 +348,49 @@ export function AdminPage() {
 
   const teamMap = new Map(teams.map((t) => [t.id, t]));
 
+  const applyOptimisticBundle = (next: AuctionBundle) => {
+    bundleRef.current = next;
+    setBundle(next);
+  };
+
   const handleAction = async (
-    fn: () => Promise<AuctionBundle | unknown>,
-    successMsg?: string
+    fn: (
+      latest: AuctionBundle | undefined,
+      applyOpt: (b: AuctionBundle) => void
+    ) => Promise<AuctionBundle | unknown>,
+    successMsg?: string,
+    lockKey?: string
   ) => {
-    const prevBundle = bundle;
-    try {
-      const result = await fn();
-      if (result && typeof result === 'object' && 'auction' in result && 'state' in result) {
-        setBundle(result as AuctionBundle);
-      }
-      if (successMsg) notify(successMsg);
-    } catch (err) {
-      if (prevBundle) setBundle(prevBundle);
-      notify(err instanceof Error ? err.message : 'Action failed');
+    if (lockKey && inFlightKeysRef.current.has(lockKey)) {
+      return;
     }
+    if (lockKey) {
+      inFlightKeysRef.current.add(lockKey);
+    }
+
+    const run = actionQueueRef.current.then(async () => {
+      const prevBundle = bundleRef.current ?? undefined;
+      try {
+        const result = await fn(prevBundle, applyOptimisticBundle);
+        if (result && typeof result === 'object' && 'auction' in result && 'state' in result) {
+          applyOptimisticBundle(result as AuctionBundle);
+        }
+        if (successMsg) notify(successMsg);
+      } catch (err) {
+        if (prevBundle) {
+          applyOptimisticBundle(prevBundle);
+          auctionService.broadcastSnapshot(prevBundle);
+        }
+        notify(err instanceof Error ? err.message : 'Action failed');
+      } finally {
+        if (lockKey) {
+          inFlightKeysRef.current.delete(lockKey);
+        }
+      }
+    });
+
+    actionQueueRef.current = run.catch(() => {});
+    return run;
   };
 
   const handleCustomBidSubmit = async (e: React.FormEvent) => {
@@ -332,8 +399,10 @@ export function AdminPage() {
     const amt = Number(customBidAmount);
     if (!tid || !Number.isFinite(amt) || amt <= 0) return;
     await handleAction(
-      () => auctionService.placeBid(auction.id, tid, amt, bundle, setBundle),
-      `Custom bid ${formatCurrency(amt, auction.currencyLabel)} placed`
+      (latest, applyOpt) =>
+        auctionService.placeBid(auction.id, tid, amt, latest, applyOpt),
+      `Custom bid ${formatCurrency(amt, auction.currencyLabel)} placed`,
+      'custom-bid'
     );
     setCustomBidAmount('');
   };
@@ -351,7 +420,8 @@ export function AdminPage() {
           logoUrl: teamLogoUrl,
           initialPurse: teamPurse ? Number(teamPurse) : auction.defaultPurse,
         }),
-      'Team added'
+      'Team added',
+      'add-team'
     );
     setTeamName('');
     setTeamCode('');
@@ -362,17 +432,66 @@ export function AdminPage() {
 
   const handleExcelFile = async (file: File | undefined) => {
     if (!file) return;
-    const res = await parsePlayerExcelFile(file);
-    setExcelPreview(res);
+    try {
+      const { parsePlayerExcelFile } = await import('../engine/excelUtils');
+      const res = await parsePlayerExcelFile(file);
+      setExcelPreview(res);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to parse Excel file');
+    }
+  };
+
+  const handleExportAuction = async () => {
+    try {
+      const { exportAuctionToExcel } = await import('../engine/excelUtils');
+      exportAuctionToExcel(auction, teams, players);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to export Excel');
+    }
+  };
+
+  const handleDownloadTemplate = async () => {
+    try {
+      const { downloadPlayerTemplate } = await import('../engine/excelUtils');
+      downloadPlayerTemplate();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to generate template');
+    }
   };
 
   const handleConfirmExcelImport = async () => {
     if (!excelPreview || excelPreview.validPlayers.length === 0) return;
     await handleAction(
       () => auctionService.importPlayers(auction.id, excelPreview.validPlayers),
-      `Imported ${excelPreview.validPlayers.length} players`
+      `Imported ${excelPreview.validPlayers.length} players`,
+      'confirm-excel-import'
     );
     setExcelPreview(null);
+  };
+
+  const buildUpdatedPlayerStats = (
+    baseStats: PlayerStats,
+    fields: { village: string; age: string; mobile: string; formNo: string }
+  ): PlayerStats => {
+    const nextStats = { ...baseStats };
+    const village = fields.village.trim();
+    const mobile = fields.mobile.trim();
+    const ageNum = fields.age.trim() ? Number(fields.age.trim()) : undefined;
+    const formNum = fields.formNo.trim() ? Number(fields.formNo.trim()) : undefined;
+
+    if (village) nextStats.villageName = village;
+    else delete nextStats.villageName;
+
+    if (mobile) nextStats.mobileNo = mobile;
+    else delete nextStats.mobileNo;
+
+    if (ageNum !== undefined && Number.isFinite(ageNum) && ageNum > 0) nextStats.age = ageNum;
+    else delete nextStats.age;
+
+    if (formNum !== undefined && Number.isFinite(formNum) && formNum > 0) nextStats.formNo = formNum;
+    else delete nextStats.formNo;
+
+    return nextStats;
   };
 
   const handleAddPlayer = async (e: React.FormEvent) => {
@@ -387,11 +506,21 @@ export function AdminPage() {
           categorySet: pSet,
           basePrice: groupBase,
           photoUrl: pPhotoUrl,
-          stats: {},
+          stats: buildUpdatedPlayerStats({}, {
+            village: pVillage,
+            age: pAge,
+            mobile: pMobile,
+            formNo: pFormNo,
+          }),
         }),
-      'Player added'
+      'Player added',
+      'add-player'
     );
     setPName('');
+    setPVillage('');
+    setPAge('');
+    setPMobile('');
+    setPFormNo('');
     setPPhotoUrl(null);
   };
 
@@ -449,8 +578,10 @@ export function AdminPage() {
                 type="button"
                 onClick={() =>
                   handleAction(
-                    () => auctionService.setUpcomingPromoMode(auction.id),
-                    'Upcoming Promo Ad is now playing on Big Screen & Player Links'
+                    (latest, applyOpt) =>
+                      auctionService.setUpcomingPromoMode(auction.id, latest, applyOpt),
+                    'Upcoming Promo Ad is now playing on Big Screen & Player Links',
+                    'promo-mode'
                   )
                 }
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500/15 border border-amber-500/40 text-amber-300 hover:bg-amber-500/25 cursor-pointer"
@@ -477,7 +608,7 @@ export function AdminPage() {
             </Link>
             <button
               type="button"
-              onClick={() => exportAuctionToExcel(auction, teams, players)}
+              onClick={() => void handleExportAuction()}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white/5 border border-white/10 text-slate-200 hover:bg-white/10 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
@@ -495,8 +626,10 @@ export function AdminPage() {
                     return;
                   }
                   handleAction(
-                    () => auctionService.endAuction(auction.id),
-                    'Auction ended • Live links expired'
+                    (latest, applyOpt) =>
+                      auctionService.endAuction(auction.id, latest, applyOpt),
+                    'Auction ended • Live links expired',
+                    'end-auction'
                   );
                 }}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-red-600/20 border border-red-500/40 text-red-300 hover:bg-red-600 hover:text-white cursor-pointer transition"
@@ -589,7 +722,12 @@ export function AdminPage() {
                   <button
                     type="button"
                     onClick={() =>
-                      handleAction(() => auctionService.setActiveCategory(auction.id, null))
+                      handleAction(
+                        (latest, applyOpt) =>
+                          auctionService.setActiveCategory(auction.id, null, latest, applyOpt),
+                        undefined,
+                        'cat-all'
+                      )
                     }
                     className={`px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer ${
                       !activeCategory
@@ -610,7 +748,12 @@ export function AdminPage() {
                         key={cat}
                         type="button"
                         onClick={() =>
-                          handleAction(() => auctionService.setActiveCategory(auction.id, cat))
+                          handleAction(
+                            (latest, applyOpt) =>
+                              auctionService.setActiveCategory(auction.id, cat, latest, applyOpt),
+                            undefined,
+                            `cat-${cat}`
+                          )
                         }
                         className={`px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer tabular-nums ${
                           isActive
@@ -697,7 +840,12 @@ export function AdminPage() {
                       <button
                         type="button"
                         onClick={() =>
-                          handleAction(() => auctionService.bringPlayerToBlock(auction.id, p.id))
+                          handleAction(
+                            (latest, applyOpt) =>
+                              auctionService.bringPlayerToBlock(auction.id, p.id, latest, applyOpt),
+                            undefined,
+                            `bring-${p.id}`
+                          )
                         }
                         className="px-2.5 py-1 rounded-lg bg-red-600/20 hover:bg-red-600 text-red-300 hover:text-white border border-red-500/30 text-[11px] font-bold cursor-pointer transition shrink-0"
                       >
@@ -742,7 +890,7 @@ export function AdminPage() {
                         <div className="flex flex-wrap items-center justify-center gap-2.5">
                           <button
                             type="button"
-                            onClick={() => exportAuctionToExcel(auction, teams, players)}
+                            onClick={() => void handleExportAuction()}
                             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs cursor-pointer"
                           >
                             <Download className="w-4 h-4" />
@@ -752,8 +900,10 @@ export function AdminPage() {
                             type="button"
                             onClick={() =>
                               handleAction(
-                                () => auctionService.reopenAuction(auction.id),
-                                'Auction reopened'
+                                (latest, applyOpt) =>
+                                  auctionService.reopenAuction(auction.id, latest, applyOpt),
+                                'Auction reopened',
+                                'reopen-auction'
                               )
                             }
                             className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-white font-bold text-xs cursor-pointer"
@@ -776,8 +926,10 @@ export function AdminPage() {
                             type="button"
                             onClick={() =>
                               handleAction(
-                                () => auctionService.endBreak(auction.id),
-                                'Break ended • Auction live'
+                                (latest, applyOpt) =>
+                                  auctionService.endBreak(auction.id, latest, applyOpt),
+                                'Break ended • Auction live',
+                                'end-break'
                               )
                             }
                             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-white font-bold text-xs cursor-pointer"
@@ -788,13 +940,16 @@ export function AdminPage() {
                             type="button"
                             disabled={pendingPlayers.length === 0}
                             onClick={() =>
-                              handleAction(() =>
-                                auctionService.bringPlayerToBlock(
-                                  auction.id,
-                                  undefined,
-                                  bundle,
-                                  setBundle
-                                )
+                              handleAction(
+                                (latest, applyOpt) =>
+                                  auctionService.bringPlayerToBlock(
+                                    auction.id,
+                                    undefined,
+                                    latest,
+                                    applyOpt
+                                  ),
+                                undefined,
+                                'bring-next'
                               )
                             }
                             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white font-extrabold text-xs cursor-pointer disabled:opacity-40"
@@ -820,12 +975,15 @@ export function AdminPage() {
                                   type="button"
                                   onClick={() =>
                                     handleAction(
-                                      () =>
+                                      (latest, applyOpt) =>
                                         auctionService.advanceToNextCategory(
                                           auction.id,
-                                          nextCategoryName
+                                          nextCategoryName,
+                                          latest,
+                                          applyOpt
                                         ),
-                                      `Moved to ${nextCategoryName}`
+                                      `Moved to ${nextCategoryName}`,
+                                      'advance-cat'
                                     )
                                   }
                                   className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white font-extrabold text-xs cursor-pointer"
@@ -857,8 +1015,15 @@ export function AdminPage() {
                                 type="button"
                                 onClick={() =>
                                   handleAction(
-                                    () => auctionService.startBreak(auction.id, 'Dinner Break'),
-                                    'Dinner Break started'
+                                    (latest, applyOpt) =>
+                                      auctionService.startBreak(
+                                        auction.id,
+                                        'Dinner Break',
+                                        latest,
+                                        applyOpt
+                                      ),
+                                    'Dinner Break started',
+                                    'start-break'
                                   )
                                 }
                                 className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/5 border border-white/15 text-slate-200 font-bold text-xs cursor-pointer"
@@ -885,7 +1050,17 @@ export function AdminPage() {
                                 type="button"
                                 disabled={activeCatPending.length === 0}
                                 onClick={() =>
-                                  handleAction(() => auctionService.bringPlayerToBlock(auction.id))
+                                  handleAction(
+                                    (latest, applyOpt) =>
+                                      auctionService.bringPlayerToBlock(
+                                        auction.id,
+                                        undefined,
+                                        latest,
+                                        applyOpt
+                                      ),
+                                    undefined,
+                                    'bring-next'
+                                  )
                                 }
                                 className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-red-600 hover:bg-red-500 text-white font-extrabold text-sm cursor-pointer disabled:opacity-40 shadow-lg shadow-red-600/30"
                               >
@@ -896,8 +1071,15 @@ export function AdminPage() {
                                 type="button"
                                 onClick={() =>
                                   handleAction(
-                                    () => auctionService.startBreak(auction.id, 'Dinner Break'),
-                                    'Dinner Break started'
+                                    (latest, applyOpt) =>
+                                      auctionService.startBreak(
+                                        auction.id,
+                                        'Dinner Break',
+                                        latest,
+                                        applyOpt
+                                      ),
+                                    'Dinner Break started',
+                                    'start-break'
                                   )
                                 }
                                 className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40 font-bold text-sm cursor-pointer"
@@ -990,18 +1172,35 @@ export function AdminPage() {
                             type="button"
                             disabled={!canClick}
                             onClick={() => {
-                              const bidOverride =
-                                state.leadingTeamId !== null && jumpAmount && jumpAmount > 0
-                                  ? nextBid
-                                  : undefined;
-                              handleAction(() =>
-                                auctionService.placeBid(
-                                  auction.id,
-                                  team.id,
-                                  bidOverride,
-                                  bundle,
-                                  setBundle
-                                )
+                              handleAction(
+                                (latest, applyOpt) => {
+                                  const livePlayer =
+                                    latest?.players.find(
+                                      (p) => p.id === latest.state.currentPlayerId
+                                    ) ?? currentPlayer;
+                                  const bidOverride =
+                                    latest &&
+                                    latest.state.leadingTeamId !== null &&
+                                    jumpAmount &&
+                                    jumpAmount > 0
+                                      ? getNextBidAmount(
+                                          latest.state.currentBid,
+                                          livePlayer.basePrice,
+                                          true,
+                                          latest.auction.incrementRules,
+                                          jumpAmount
+                                        )
+                                      : undefined;
+                                  return auctionService.placeBid(
+                                    auction.id,
+                                    team.id,
+                                    bidOverride,
+                                    latest,
+                                    applyOpt
+                                  );
+                                },
+                                undefined,
+                                `bid-${team.id}`
                               );
                             }}
                             className={`rounded-xl border p-3 text-left transition ${
@@ -1168,8 +1367,10 @@ export function AdminPage() {
                             disabled={!state.leadingTeamId}
                             onClick={() =>
                               handleAction(
-                                () => auctionService.markSold(auction.id, bundle, setBundle),
-                                'Player SOLD!'
+                                (latest, applyOpt) =>
+                                  auctionService.markSold(auction.id, latest, applyOpt),
+                                'Player SOLD!',
+                                'mark-sold'
                               )
                             }
                             className="py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs cursor-pointer disabled:opacity-40"
@@ -1180,8 +1381,10 @@ export function AdminPage() {
                             type="button"
                             onClick={() =>
                               handleAction(
-                                () => auctionService.markUnsold(auction.id, bundle, setBundle),
-                                'Marked UNSOLD'
+                                (latest, applyOpt) =>
+                                  auctionService.markUnsold(auction.id, latest, applyOpt),
+                                'Marked UNSOLD',
+                                'mark-unsold'
                               )
                             }
                             className="py-2.5 rounded-xl bg-red-600/20 hover:bg-red-600/35 text-red-300 border border-red-500/40 font-bold text-xs cursor-pointer"
@@ -1193,8 +1396,10 @@ export function AdminPage() {
                             disabled={currentPlayerBids.length === 0}
                             onClick={() =>
                               handleAction(
-                                () => auctionService.undoLastBid(auction.id),
-                                'Last bid undone'
+                                (latest, applyOpt) =>
+                                  auctionService.undoLastBid(auction.id, latest, applyOpt),
+                                'Last bid undone',
+                                'undo-bid'
                               )
                             }
                             className="inline-flex items-center justify-center gap-1 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-200 text-xs font-semibold cursor-pointer disabled:opacity-40"
@@ -1206,8 +1411,10 @@ export function AdminPage() {
                             type="button"
                             onClick={() =>
                               handleAction(
-                                () => auctionService.skipPlayer(auction.id),
-                                'Player skipped'
+                                (latest, applyOpt) =>
+                                  auctionService.skipPlayer(auction.id, latest, applyOpt),
+                                'Player skipped',
+                                'skip-player'
                               )
                             }
                             className="inline-flex items-center justify-center gap-1 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-200 text-xs font-semibold cursor-pointer"
@@ -1224,12 +1431,15 @@ export function AdminPage() {
                                 type="button"
                                 onClick={() =>
                                   handleAction(
-                                    () =>
+                                    (latest, applyOpt) =>
                                       auctionService.advanceToNextCategory(
                                         auction.id,
-                                        nextCategoryName
+                                        nextCategoryName,
+                                        latest,
+                                        applyOpt
                                       ),
-                                    `${activeCategory} Complete! Started ${nextCategoryName}`
+                                    `${activeCategory} Complete! Started ${nextCategoryName}`,
+                                    'advance-cat'
                                   )
                                 }
                                 className="py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs cursor-pointer"
@@ -1268,7 +1478,17 @@ export function AdminPage() {
                               type="button"
                               disabled={activeCatPending.length === 0}
                               onClick={() =>
-                                handleAction(() => auctionService.bringPlayerToBlock(auction.id))
+                                handleAction(
+                                  (latest, applyOpt) =>
+                                    auctionService.bringPlayerToBlock(
+                                      auction.id,
+                                      undefined,
+                                      latest,
+                                      applyOpt
+                                    ),
+                                  undefined,
+                                  'bring-next'
+                                )
                               }
                               className="py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-xs cursor-pointer disabled:opacity-40"
                             >
@@ -1293,8 +1513,10 @@ export function AdminPage() {
                               type="button"
                               onClick={() =>
                                 handleAction(
-                                  () => auctionService.undoLastSale(auction.id),
-                                  'Last sale refunded & reopened'
+                                  (latest, applyOpt) =>
+                                    auctionService.undoLastSale(auction.id, latest, applyOpt),
+                                  'Last sale refunded & reopened',
+                                  'undo-sale'
                                 )
                               }
                               className="col-span-2 inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-slate-200 text-xs font-semibold cursor-pointer"
@@ -1397,7 +1619,17 @@ export function AdminPage() {
                             <button
                               type="button"
                               onClick={() =>
-                                handleAction(() => auctionService.bringPlayerToBlock(auction.id, p.id))
+                                handleAction(
+                                  (latest, applyOpt) =>
+                                    auctionService.bringPlayerToBlock(
+                                      auction.id,
+                                      p.id,
+                                      latest,
+                                      applyOpt
+                                    ),
+                                  undefined,
+                                  `bring-${p.id}`
+                                )
                               }
                               className="px-2 py-0.5 rounded bg-red-600/20 hover:bg-red-600 text-red-300 hover:text-white border border-red-500/30 font-bold cursor-pointer"
                             >
@@ -1592,7 +1824,9 @@ export function AdminPage() {
                   Team Logo
                 </label>
                 <label className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[#070a10] border border-white/15 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-white/5 cursor-pointer h-[38px]">
-                  {teamLogoUrl ? (
+                  {uploadingField === 'add-team-logo' ? (
+                    <span className="text-amber-300">Uploading...</span>
+                  ) : teamLogoUrl ? (
                     <>
                       <img
                         src={teamLogoUrl}
@@ -1610,11 +1844,11 @@ export function AdminPage() {
                   <input
                     type="file"
                     accept="image/*"
-                    onChange={async (e) => {
+                    disabled={uploadingField === 'add-team-logo'}
+                    onChange={(e) => {
                       const f = e.target.files?.[0];
-                      if (!f) return;
-                      const url = await auctionService.uploadMedia(f, 'teams');
-                      setTeamLogoUrl(url);
+                      e.target.value = '';
+                      void handleMediaUpload('add-team-logo', f, 'teams', setTeamLogoUrl);
                     }}
                     className="hidden"
                   />
@@ -1708,9 +1942,14 @@ export function AdminPage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
-                          exportSingleTeamToExcel(auction, team, players);
-                          notify(`Downloaded ${team.shortCode} squad Excel`);
+                        onClick={async () => {
+                          try {
+                            const { exportSingleTeamToExcel } = await import('../engine/excelUtils');
+                            exportSingleTeamToExcel(auction, team, players);
+                            notify(`Downloaded ${team.shortCode} squad Excel`);
+                          } catch (err) {
+                            notify(err instanceof Error ? err.message : 'Failed to export squad');
+                          }
                         }}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25 cursor-pointer"
                       >
@@ -1753,7 +1992,8 @@ export function AdminPage() {
                         onClick={() =>
                           handleAction(
                             () => auctionService.deleteTeam(auction.id, team.id),
-                            `${team.name} deleted`
+                            `${team.name} deleted`,
+                            `del-team-${team.id}`
                           )
                         }
                         className="p-1.5 rounded-lg text-red-400 hover:bg-red-500/15 cursor-pointer"
@@ -1810,7 +2050,9 @@ export function AdminPage() {
                         />
                         <div className="flex items-center gap-2">
                           <label className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-slate-900 border border-white/15 px-2.5 py-1.5 font-semibold text-slate-200 hover:bg-white/5 cursor-pointer">
-                            {editTLogoUrl ? (
+                            {uploadingField === `edit-team-${team.id}` ? (
+                              <span className="text-amber-300">Uploading...</span>
+                            ) : editTLogoUrl ? (
                               <>
                                 <img
                                   src={editTLogoUrl}
@@ -1828,11 +2070,16 @@ export function AdminPage() {
                             <input
                               type="file"
                               accept="image/*"
-                              onChange={async (e) => {
+                              disabled={uploadingField === `edit-team-${team.id}`}
+                              onChange={(e) => {
                                 const f = e.target.files?.[0];
-                                if (!f) return;
-                                const url = await auctionService.uploadMedia(f, 'teams');
-                                setEditTLogoUrl(url);
+                                e.target.value = '';
+                                void handleMediaUpload(
+                                  `edit-team-${team.id}`,
+                                  f,
+                                  'teams',
+                                  setEditTLogoUrl
+                                );
                               }}
                               className="hidden"
                             />
@@ -1959,7 +2206,7 @@ export function AdminPage() {
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
-                    onClick={downloadPlayerTemplate}
+                    onClick={() => void handleDownloadTemplate()}
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-white/5 border border-white/10 hover:bg-white/10 cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5" />
@@ -2064,7 +2311,9 @@ export function AdminPage() {
                   Player Photo
                 </label>
                 <label className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[#070a10] border border-white/15 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-white/5 cursor-pointer h-[38px]">
-                  {pPhotoUrl ? (
+                  {uploadingField === 'add-player-photo' ? (
+                    <span className="text-amber-300">Uploading...</span>
+                  ) : pPhotoUrl ? (
                     <>
                       <img
                         src={pPhotoUrl}
@@ -2082,19 +2331,68 @@ export function AdminPage() {
                   <input
                     type="file"
                     accept="image/*"
-                    onChange={async (e) => {
+                    disabled={uploadingField === 'add-player-photo'}
+                    onChange={(e) => {
                       const f = e.target.files?.[0];
-                      if (!f) return;
-                      const url = await auctionService.uploadMedia(f, 'players');
-                      setPPhotoUrl(url);
+                      e.target.value = '';
+                      void handleMediaUpload('add-player-photo', f, 'players', setPPhotoUrl);
                     }}
                     className="hidden"
                   />
                 </label>
               </div>
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                  Village Name
+                </label>
+                <input
+                  value={pVillage}
+                  onChange={(e) => setPVillage(e.target.value)}
+                  placeholder="Optional"
+                  className="w-full rounded-lg bg-[#070a10] border border-white/15 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                  Age
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  value={pAge}
+                  onChange={(e) => setPAge(e.target.value)}
+                  placeholder="Optional"
+                  className="w-full rounded-lg bg-[#070a10] border border-white/15 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                  Mobile No
+                </label>
+                <input
+                  value={pMobile}
+                  onChange={(e) => setPMobile(e.target.value)}
+                  placeholder="Optional"
+                  className="w-full rounded-lg bg-[#070a10] border border-white/15 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                  Form No
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  value={pFormNo}
+                  onChange={(e) => setPFormNo(e.target.value)}
+                  placeholder="Optional"
+                  className="w-full rounded-lg bg-[#070a10] border border-white/15 px-3 py-2 text-sm"
+                />
+              </div>
               <button
                 type="submit"
-                className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold text-sm cursor-pointer h-[38px]"
+                disabled={uploadingField === 'add-player-photo'}
+                className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold text-sm cursor-pointer h-[38px] disabled:opacity-50"
               >
                 <Plus className="w-4 h-4" />
                 Add Player
@@ -2226,6 +2524,10 @@ export function AdminPage() {
                               setEditPName(p.name);
                               setEditPRole(p.role);
                               setEditPSet(p.categorySet);
+                              setEditPVillage(p.stats?.villageName ? String(p.stats.villageName) : '');
+                              setEditPAge(p.stats?.age !== undefined ? String(p.stats.age) : '');
+                              setEditPMobile(p.stats?.mobileNo ? String(p.stats.mobileNo) : '');
+                              setEditPFormNo(p.stats?.formNo !== undefined ? String(p.stats.formNo) : '');
                               setEditPPhotoUrl(p.photoUrl);
                             }
                           }}
@@ -2239,7 +2541,8 @@ export function AdminPage() {
                           onClick={() =>
                             handleAction(
                               () => auctionService.deletePlayer(auction.id, p.id),
-                              `${p.name} deleted`
+                              `${p.name} deleted`,
+                              `del-player-${p.id}`
                             )
                           }
                           className="p-1.5 rounded text-red-400 hover:bg-red-500/15 cursor-pointer"
@@ -2267,9 +2570,15 @@ export function AdminPage() {
                                 categorySet: targetSet,
                                 basePrice: groupBase,
                                 photoUrl: editPPhotoUrl,
-                                stats: p.stats,
+                                stats: buildUpdatedPlayerStats(p.stats ?? {}, {
+                                  village: editPVillage,
+                                  age: editPAge,
+                                  mobile: editPMobile,
+                                  formNo: editPFormNo,
+                                }),
                               }),
-                            'Player updated'
+                            'Player updated',
+                            `edit-player-${p.id}`
                           );
                           setEditingPlayerId(null);
                         }}
@@ -2298,8 +2607,38 @@ export function AdminPage() {
                           placeholder="Category"
                           className="rounded-lg bg-[#070a10] border border-white/15 px-2.5 py-1.5 text-xs"
                         />
+                        <input
+                          value={editPVillage}
+                          onChange={(e) => setEditPVillage(e.target.value)}
+                          placeholder="Village Name"
+                          className="rounded-lg bg-[#070a10] border border-white/15 px-2.5 py-1.5 text-xs"
+                        />
+                        <input
+                          type="number"
+                          min={1}
+                          value={editPAge}
+                          onChange={(e) => setEditPAge(e.target.value)}
+                          placeholder="Age"
+                          className="rounded-lg bg-[#070a10] border border-white/15 px-2.5 py-1.5 text-xs"
+                        />
+                        <input
+                          value={editPMobile}
+                          onChange={(e) => setEditPMobile(e.target.value)}
+                          placeholder="Mobile No"
+                          className="rounded-lg bg-[#070a10] border border-white/15 px-2.5 py-1.5 text-xs"
+                        />
+                        <input
+                          type="number"
+                          min={1}
+                          value={editPFormNo}
+                          onChange={(e) => setEditPFormNo(e.target.value)}
+                          placeholder="Form No"
+                          className="rounded-lg bg-[#070a10] border border-white/15 px-2.5 py-1.5 text-xs"
+                        />
                         <label className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#070a10] border border-white/15 px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-white/5 cursor-pointer">
-                          {editPPhotoUrl ? (
+                          {uploadingField === `edit-player-${p.id}` ? (
+                            <span className="text-amber-300">Uploading...</span>
+                          ) : editPPhotoUrl ? (
                             <>
                               <img
                                 src={editPPhotoUrl}
@@ -2317,11 +2656,16 @@ export function AdminPage() {
                           <input
                             type="file"
                             accept="image/*"
-                            onChange={async (e) => {
+                            disabled={uploadingField === `edit-player-${p.id}`}
+                            onChange={(e) => {
                               const f = e.target.files?.[0];
-                              if (!f) return;
-                              const url = await auctionService.uploadMedia(f, 'players');
-                              setEditPPhotoUrl(url);
+                              e.target.value = '';
+                              void handleMediaUpload(
+                                `edit-player-${p.id}`,
+                                f,
+                                'players',
+                                setEditPPhotoUrl
+                              );
                             }}
                             className="hidden"
                           />
@@ -2404,20 +2748,34 @@ export function AdminPage() {
               <h3 className="font-bold text-white">Tournament Rules &amp; Branding</h3>
               <div className="space-y-3 text-sm">
                 <div>
-                  <label className="block text-xs text-slate-400 mb-1">Upload Tournament Logo</label>
+                  <label className="block text-xs text-slate-400 mb-1">
+                    Upload Tournament Logo
+                    {uploadingField === 'settings-logo' && (
+                      <span className="ml-2 text-amber-300 font-semibold">Uploading...</span>
+                    )}
+                  </label>
                   <input
                     type="file"
                     accept="image/*"
-                    onChange={async (e) => {
+                    disabled={uploadingField === 'settings-logo'}
+                    onChange={(e) => {
                       const f = e.target.files?.[0];
-                      if (!f) return;
-                      const url = await auctionService.uploadMedia(f, 'logos');
-                      await handleAction(
-                        () => auctionService.updateAuctionSettings(auction.id, { logoUrl: url }),
-                        'Tournament logo updated'
+                      e.target.value = '';
+                      void handleMediaUpload('settings-logo', f, 'logos', (url) =>
+                        handleAction(
+                          (latest, applyOpt) =>
+                            auctionService.updateAuctionSettings(
+                              auction.id,
+                              { logoUrl: url },
+                              latest,
+                              applyOpt
+                            ),
+                          'Tournament logo updated',
+                          'settings-logo'
+                        )
                       );
                     }}
-                    className="w-full text-xs text-slate-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-red-600 file:text-white"
+                    className="w-full text-xs text-slate-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-red-600 file:text-white disabled:opacity-50"
                   />
                 </div>
                 <div>

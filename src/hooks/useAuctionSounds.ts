@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { AuctionBundle, HammerStatus } from '../engine/types';
 import {
   playBidSound,
+  playCategoryDoneSound,
   playPlayerEnterSound,
   playSoldSound,
   playUndoSound,
@@ -21,6 +22,7 @@ export function useAuctionSounds(
     currentBid: number;
     leadingTeamId: string | null;
     hammerStatus: HammerStatus;
+    activeCategory: string | null | undefined;
   } | null>(null);
 
   useEffect(() => {
@@ -30,24 +32,38 @@ export function useAuctionSounds(
       unlockAudio().catch(() => {});
     };
     window.addEventListener('pointerdown', onInteract, { passive: true });
+    window.addEventListener('touchstart', onInteract, { passive: true });
     window.addEventListener('keydown', onInteract, { passive: true });
     return () => {
       window.removeEventListener('pointerdown', onInteract);
+      window.removeEventListener('touchstart', onInteract);
       window.removeEventListener('keydown', onInteract);
     };
   }, [enabled]);
 
   useEffect(() => {
     if (!bundle) return;
-    const { currentPlayerId, currentBid, leadingTeamId, hammerStatus } = bundle.state;
+    const { currentPlayerId, currentBid, leadingTeamId, hammerStatus, activeCategory } = bundle.state;
 
     if (!prevRef.current) {
-      prevRef.current = { playerId: currentPlayerId, currentBid, leadingTeamId, hammerStatus };
+      prevRef.current = {
+        playerId: currentPlayerId,
+        currentBid,
+        leadingTeamId,
+        hammerStatus,
+        activeCategory,
+      };
       return;
     }
 
     const prev = prevRef.current;
-    prevRef.current = { playerId: currentPlayerId, currentBid, leadingTeamId, hammerStatus };
+    prevRef.current = {
+      playerId: currentPlayerId,
+      currentBid,
+      leadingTeamId,
+      hammerStatus,
+      activeCategory,
+    };
 
     if (!enabled) {
       stopBreakLoop();
@@ -59,6 +75,16 @@ export function useAuctionSounds(
       return;
     } else {
       stopBreakLoop();
+    }
+
+    if (
+      activeCategory &&
+      prev.activeCategory &&
+      activeCategory !== prev.activeCategory &&
+      !currentPlayerId
+    ) {
+      playCategoryDoneSound();
+      return;
     }
 
     if (currentPlayerId && currentPlayerId !== prev.playerId) {

@@ -194,7 +194,7 @@ export function LivePlayerPage() {
                     <Gavel className="w-3.5 h-3.5" />
                     {state.leadingTeamId ? 'Current Bid' : 'Opening Bid'}
                   </span>
-                  <CountdownBadge timerEndsAt={state.timerEndsAt} />
+                  <CountdownBadge timerEndsAt={state.timerEndsAt} soundEnabled={soundEnabled} />
                 </div>
                 <div
                   key={state.currentBid}

@@ -1,4 +1,4 @@
-import type { Auction, CategoryConfig, IncrementTier, Team } from './types';
+import type { Auction, CategoryConfig, IncrementTier, Player, Team } from './types';
 
 export const DEFAULT_INCREMENT_RULES: IncrementTier[] = [
   { upTo: 1000, increment: 50 },
@@ -178,4 +178,29 @@ export function getInitials(name: string): string {
   if (parts.length === 0) return '?';
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+export function buildTeamShareText(
+  auction: Auction,
+  team: Team,
+  players: Player[]
+): string {
+  const squad = players.filter((p) => p.status === 'sold' && p.soldToTeamId === team.id);
+  const spent = squad.reduce((sum, p) => sum + (p.soldPrice ?? 0), 0);
+  const cur = auction.currencyLabel ? `${auction.currencyLabel} ` : '';
+  const lines = [
+    `*${auction.name}*`,
+    `Team: *${team.name} (${team.shortCode})*`,
+    `Owner: ${team.ownerName || '-'}`,
+    `Squad: ${squad.length}/${auction.maxSquadSize} | Spent: ${cur}${spent.toLocaleString('en-IN')} | Remaining: ${cur}${team.remainingPurse.toLocaleString('en-IN')}`,
+    '',
+    '*Players:*',
+    ...(squad.length > 0
+      ? squad.map(
+          (p, i) =>
+            `${i + 1}. ${p.name} (${p.role}) - ${cur}${(p.soldPrice ?? 0).toLocaleString('en-IN')}`
+        )
+      : ['No players bought yet.']),
+  ];
+  return lines.join('\n');
 }

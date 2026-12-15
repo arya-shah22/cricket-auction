@@ -1,12 +1,21 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Timer } from 'lucide-react';
+import { playTickSound } from '../utils/soundEffects';
 
-export function CountdownBadge({ timerEndsAt }: { timerEndsAt: string | null }) {
+export function CountdownBadge({
+  timerEndsAt,
+  soundEnabled = false,
+}: {
+  timerEndsAt: string | null;
+  soundEnabled?: boolean;
+}) {
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
+  const lastTickRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!timerEndsAt) {
       setSecondsLeft(null);
+      lastTickRef.current = null;
       return;
     }
 
@@ -16,12 +25,16 @@ export function CountdownBadge({ timerEndsAt }: { timerEndsAt: string | null }) 
         Math.ceil((new Date(timerEndsAt).getTime() - Date.now()) / 1000)
       );
       setSecondsLeft(diff);
+      if (soundEnabled && diff >= 1 && diff <= 5 && lastTickRef.current !== diff) {
+        lastTickRef.current = diff;
+        playTickSound();
+      }
     };
 
     update();
     const id = window.setInterval(update, 250);
     return () => window.clearInterval(id);
-  }, [timerEndsAt]);
+  }, [timerEndsAt, soundEnabled]);
 
   if (secondsLeft === null) return null;
 

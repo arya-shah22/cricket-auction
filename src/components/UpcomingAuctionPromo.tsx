@@ -91,11 +91,18 @@ function PromoLogo({
   sizeClass: string;
   fallbackTextClass?: string;
 }) {
-  if (src) {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [src]);
+
+  if (src && !imgFailed) {
     return (
       <img
         src={src}
         alt={name}
+        onError={() => setImgFailed(true)}
         className={`${sizeClass} aspect-square shrink-0 object-contain rounded-2xl drop-shadow-[0_12px_28px_rgba(0,0,0,0.65)] select-none`}
       />
     );
@@ -195,6 +202,18 @@ export function UpcomingAuctionPromo({
     setSceneIndex(0);
     setTeamSpotlightIdx(0);
   }, [auction.id]);
+
+  // Preload tournament and team logos so carousel/grid transitions render without flash
+  useEffect(() => {
+    if (typeof Image === 'undefined') return;
+    const urls = [auction.logoUrl, ...teams.map((t) => t.logoUrl)].filter(
+      (u): u is string => Boolean(u)
+    );
+    urls.forEach((url) => {
+      const img = new Image();
+      img.src = url;
+    });
+  }, [auction.logoUrl, teams]);
 
   const audioTriggerKey =
     activeScene.id === 'teams-carousel'

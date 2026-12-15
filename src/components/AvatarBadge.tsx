@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { getInitials } from '../engine/auctionMath';
 
 interface AvatarBadgeProps {
@@ -22,12 +23,19 @@ export function AvatarBadge({
   size = 'md',
   rounded = 'xl',
 }: AvatarBadgeProps) {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [src]);
+
   const radius = rounded === 'full' ? 'rounded-full' : 'rounded-xl';
-  if (src) {
+  if (src && !imgFailed) {
     return (
       <img
         src={src}
         alt={name}
+        onError={() => setImgFailed(true)}
         className={`${SIZE_CLASSES[size]} ${radius} shrink-0 object-cover border border-white/15 bg-slate-900`}
       />
     );
