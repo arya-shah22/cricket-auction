@@ -7,6 +7,7 @@ import {
   Coffee,
   Copy,
   Download,
+  Eye,
   FileSpreadsheet,
   Gavel,
   Lock,
@@ -31,6 +32,7 @@ import { AvatarBadge } from '../components/AvatarBadge';
 import { CountdownBadge } from '../components/CountdownBadge';
 import { PlayerPhotoPicker } from '../components/PlayerPhotoPicker';
 import { PlayerPortrait } from '../components/PlayerPortrait';
+import { PlayerPreviewModal } from '../components/PlayerPreviewModal';
 import { RoleBadge } from '../components/RoleBadge';
 import { RoleMultiSelect } from '../components/RoleMultiSelect';
 import { SponsorsEditor } from '../components/SponsorsEditor';
@@ -47,7 +49,14 @@ import {
   playerHasRole,
 } from '../engine/auctionMath';
 import type { ExcelParseResult } from '../engine/excelUtils';
-import type { AuctionBundle, CategoryConfig, PlayerRole, PlayerStats, WalletMode } from '../engine/types';
+import type {
+  AuctionBundle,
+  CategoryConfig,
+  Player,
+  PlayerRole,
+  PlayerStats,
+  WalletMode,
+} from '../engine/types';
 import { useAuctionBundle } from '../hooks/useAuctionBundle';
 import { auctionService } from '../services/auctionService';
 import { SOUND_CATALOG, playSound, unlockAudio } from '../utils/soundEffects';
@@ -132,6 +141,7 @@ export function AdminPage() {
   const [editPMobile, setEditPMobile] = useState('');
   const [editPFormNo, setEditPFormNo] = useState('');
   const [editPPhotoUrl, setEditPPhotoUrl] = useState<string | null>(null);
+  const [previewPlayer, setPreviewPlayer] = useState<Player | null>(null);
   const [excelPreview, setExcelPreview] = useState<ExcelParseResult | null>(null);
 
   // Accelerated round
@@ -2556,6 +2566,40 @@ export function AdminPage() {
                           type="button"
                           onClick={() => {
                             if (isEditing) {
+                              const targetSet = editPSet.trim() || p.categorySet || 'General';
+                              const groupBase =
+                                findCategoryConfig(auction, targetSet)?.lowestBasePrice ??
+                                p.basePrice;
+                              setPreviewPlayer({
+                                ...p,
+                                name: editPName.trim() || p.name,
+                                role: editPRoles[0] ?? p.role,
+                                categorySet: targetSet,
+                                basePrice: groupBase,
+                                photoUrl: editPPhotoUrl,
+                                stats: buildUpdatedPlayerStats(p.stats ?? {}, {
+                                  village: editPVillage,
+                                  age: editPAge,
+                                  mobile: editPMobile,
+                                  formNo: editPFormNo,
+                                  secondaryRoles: editPRoles.slice(1),
+                                }),
+                              });
+                            } else {
+                              setPreviewPlayer(p);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-xs font-semibold cursor-pointer transition"
+                          aria-label={`Preview ${p.name}`}
+                          title="Preview on Screen & Player View"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span className="hidden sm:inline">Preview</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isEditing) {
                               setEditingPlayerId(null);
                             } else {
                               setEditingPlayerId(p.id);
@@ -2710,6 +2754,15 @@ export function AdminPage() {
             </div>
               );
             })()}
+
+            <PlayerPreviewModal
+              player={previewPlayer}
+              auction={auction}
+              buyerTeam={
+                previewPlayer?.soldToTeamId ? teamMap.get(previewPlayer.soldToTeamId) : null
+              }
+              onClose={() => setPreviewPlayer(null)}
+            />
           </div>
         )}
 
