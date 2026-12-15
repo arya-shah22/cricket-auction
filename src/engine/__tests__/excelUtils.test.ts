@@ -61,6 +61,29 @@ describe('excelUtils', () => {
     expect(res.validPlayers[1].photoUrl).toBeNull();
   });
 
+  it('allows importing 6-column BPL sheet with pending Role and Base Price columns', () => {
+    const sheet = XLSX.utils.aoa_to_sheet([
+      ['', 'BARGAM PREMIER LEAGUE - 2027 (BPL 4)'],
+      [],
+      ['', 'SR NO', 'FORM NO', 'GROUP', 'PLAYER NAME', 'VILLAGE NAME', 'MOBILE NO'],
+      ['', 1, 29, 'A', 'NEEL S MEHTA', 'MENGAL', '9173382314'],
+      ['', 77, 77, 'C', 'VIRAG MANISHBHAI MEHTA', 'SALEMKOT', ''],
+    ]);
+
+    const { rows, headerRowNumber } = extractSheetRowsWithHeader(sheet);
+    const res = parsePlayerRows(rows, headerRowNumber);
+    expect(res.errors).toHaveLength(0);
+    expect(res.validPlayers).toHaveLength(2);
+    expect(res.validPlayers[0]).toMatchObject({
+      name: 'NEEL S MEHTA',
+      role: 'All-Rounder',
+      categorySet: 'A',
+      basePrice: 0,
+      photoUrl: null,
+    });
+    expect(res.validPlayers[1].stats.mobileNo).toBeUndefined();
+  });
+
   it('builds template and export workbooks with expected sheets', () => {
     const templateWb = buildPlayerTemplateWorkbook();
     expect(templateWb.SheetNames).toContain('FULL LIST');

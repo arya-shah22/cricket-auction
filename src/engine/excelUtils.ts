@@ -90,19 +90,22 @@ export function parsePlayerRows(
     }
 
     const rawRole = getField(row, ['Role', 'Player Role', 'Type']);
-    const role = normalizeRole(rawRole);
+    const rawRoleStr = rawRole === undefined || rawRole === null ? '' : String(rawRole).trim();
+    const role: PlayerRole | null = rawRoleStr === '' ? 'All-Rounder' : normalizeRole(rawRoleStr);
     if (!role) {
       errors.push({
         rowNumber,
-        message: `Invalid Role "${String(rawRole ?? '')}" (use Batsman, Bowler, All-Rounder, or Wicketkeeper)`,
+        message: `Invalid Role "${rawRoleStr}" (use Batsman, Bowler, All-Rounder, or Wicketkeeper)`,
       });
       return;
     }
 
     const rawBasePrice = getField(row, ['Base Price', 'BasePrice', 'Base']);
-    const basePrice = toOptionalNumber(rawBasePrice);
+    const rawBaseStr =
+      rawBasePrice === undefined || rawBasePrice === null ? '' : String(rawBasePrice).trim();
+    const basePrice = rawBaseStr === '' ? 0 : toOptionalNumber(rawBasePrice);
     if (basePrice === undefined || basePrice < 0) {
-      errors.push({ rowNumber, message: 'Invalid or missing Base Price' });
+      errors.push({ rowNumber, message: 'Invalid Base Price' });
       return;
     }
 
