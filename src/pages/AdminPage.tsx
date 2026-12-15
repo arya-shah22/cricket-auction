@@ -33,6 +33,7 @@ import { PlayerPortrait } from '../components/PlayerPortrait';
 import { RoleBadge } from '../components/RoleBadge';
 import { SponsorsEditor } from '../components/SponsorsEditor';
 import {
+  PRESET_BID_JUMPS,
   canTeamBid,
   findCategoryConfig,
   formatCurrency,
@@ -74,9 +75,11 @@ export function AdminPage() {
   const [invGrade, setInvGrade] = useState<string>('ALL');
   const [playersSearch, setPlayersSearch] = useState('');
 
-  // Custom bid
+  // Custom bid & per-player jump override
   const [customBidTeamId, setCustomBidTeamId] = useState<string>('');
   const [customBidAmount, setCustomBidAmount] = useState<string>('');
+  const [jumpAmount, setJumpAmount] = useState<number | null>(null);
+  const [jumpInput, setJumpInput] = useState<string>('');
 
   // Team form state
   const [teamName, setTeamName] = useState('');
@@ -162,10 +165,17 @@ export function AdminPage() {
   }, [bundle]);
 
   const activeCategory = bundle?.state.activeCategory ?? null;
+  const activePlayerId = bundle?.state.currentPlayerId ?? null;
 
   useEffect(() => {
     setInvGrade(activeCategory ?? 'ALL');
   }, [activeCategory]);
+
+  // Reset per-player jump amount whenever moving to a new player or clearing the block
+  useEffect(() => {
+    setJumpAmount(null);
+    setJumpInput('');
+  }, [activePlayerId]);
 
   if (loading) {
     return (
@@ -288,7 +298,8 @@ export function AdminPage() {
         state.currentBid,
         currentPlayer.basePrice,
         state.leadingTeamId !== null,
-        auction.incrementRules
+        auction.incrementRules,
+        jumpAmount
       )
     : 0;
 
@@ -978,17 +989,21 @@ export function AdminPage() {
                             key={team.id}
                             type="button"
                             disabled={!canClick}
-                            onClick={() =>
+                            onClick={() => {
+                              const bidOverride =
+                                state.leadingTeamId !== null && jumpAmount && jumpAmount > 0
+                                  ? nextBid
+                                  : undefined;
                               handleAction(() =>
                                 auctionService.placeBid(
                                   auction.id,
                                   team.id,
-                                  undefined,
+                                  bidOverride,
                                   bundle,
                                   setBundle
                                 )
-                              )
-                            }
+                              );
+                            }}
                             className={`rounded-xl border p-3 text-left transition ${
                               state.leadingTeamId === team.id
                                 ? 'border-emerald-400 bg-emerald-500/15'
@@ -1032,6 +1047,86 @@ export function AdminPage() {
                         );
                       })}
                     </div>
+
+                    {/* Per-Player Bid Jump Override */}
+                    {state.hammerStatus === 'bidding' && teams.length > 0 && (
+                      <div className="rounded-xl bg-[#070a10]/85 border border-white/10 p-3 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mr-1">
+                              Bid Jump:
+                            </span>
+                            {PRESET_BID_JUMPS.map((preset) => {
+                              const active = jumpAmount === preset.amount;
+                              return (
+                                <button
+                                  key={preset.amount}
+                                  type="button"
+                                  onClick={() => {
+                                    setJumpAmount(preset.amount);
+                                    setJumpInput(String(preset.amount));
+                                  }}
+                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition ${
+                                    active
+                                      ? 'bg-amber-500 text-slate-950 shadow-sm'
+                                      : 'bg-white/5 border border-white/10 text-slate-200 hover:bg-white/10'
+                                  }`}
+                                >
+                                  {preset.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider ${
+                              jumpAmount
+                                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                                : 'bg-white/5 text-slate-400 border border-white/10'
+                            }`}
+                          >
+                            {jumpAmount
+                              ? `Jump: +${formatCurrency(jumpAmount, auction.currencyLabel)}`
+                              : 'Default Step'}
+                          </span>
+                        </div>
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            const val = Math.round(Number(jumpInput));
+                            if (!Number.isFinite(val) || val <= 0) return;
+                            setJumpAmount(val);
+                          }}
+                          className="flex flex-wrap items-center gap-2"
+                        >
+                          <input
+                            type="number"
+                            min={1}
+                            value={jumpInput}
+                            onChange={(e) => setJumpInput(e.target.value)}
+                            placeholder="Custom Jump Amount (e.g. 5000)"
+                            className="flex-1 min-w-[160px] rounded-lg bg-slate-900 border border-white/12 px-3 py-1.5 text-xs text-white focus:border-amber-500 focus:outline-none"
+                          />
+                          <button
+                            type="submit"
+                            className="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold cursor-pointer"
+                          >
+                            Set Jump
+                          </button>
+                          {jumpAmount !== null && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setJumpAmount(null);
+                                setJumpInput('');
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-slate-200 text-xs font-semibold cursor-pointer"
+                            >
+                              Reset
+                            </button>
+                          )}
+                        </form>
+                      </div>
+                    )}
 
                     {/* Custom Bid Row */}
                     {state.hammerStatus === 'bidding' && teams.length > 0 && (

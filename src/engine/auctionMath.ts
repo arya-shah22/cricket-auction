@@ -7,6 +7,16 @@ export const DEFAULT_INCREMENT_RULES: IncrementTier[] = [
   { upTo: null, increment: 500 },
 ];
 
+export const PRESET_BID_JUMPS: { label: string; amount: number }[] = [
+  { label: '+1k', amount: 1000 },
+  { label: '+2k', amount: 2000 },
+  { label: '+5k', amount: 5000 },
+  { label: '+10k', amount: 10000 },
+  { label: '+25k', amount: 25000 },
+  { label: '+50k', amount: 50000 },
+  { label: '+1L', amount: 100000 },
+];
+
 /**
  * Calculates the maximum amount a team can bid on the current player
  * while reserving enough purse to reach minSquadSize at lowestBasePrice.
@@ -23,16 +33,21 @@ export function calculateMaxAllowedBid(
 }
 
 /**
- * Computes the next valid bid amount based on dynamic increment tiers.
+ * Computes the next valid bid amount based on dynamic increment tiers,
+ * or an active per-player jump override once bidding has started.
  */
 export function getNextBidAmount(
   currentBid: number,
   basePrice: number,
   hasBids: boolean,
-  incrementRules: IncrementTier[]
+  incrementRules: IncrementTier[],
+  customJumpAmount?: number | null
 ): number {
   if (!hasBids) {
     return basePrice;
+  }
+  if (customJumpAmount && customJumpAmount > 0 && Number.isFinite(customJumpAmount)) {
+    return currentBid + Math.round(customJumpAmount);
   }
   const sorted = [...incrementRules].sort((a, b) => {
     if (a.upTo === null) return 1;

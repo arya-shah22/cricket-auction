@@ -86,4 +86,11 @@ describe('canTeamBid', () => {
     expect(formatted).toContain('20');
     expect(formatScheduledAt('Sunday Evening 7 PM')).toBe('Sunday Evening 7 PM');
   });
+
+  it('uses custom per-player jump override only once bidding has started', () => {
+    expect(getNextBidAmount(100000, 100000, false, DEFAULT_INCREMENT_RULES, 5000)).toBe(100000);
+    expect(getNextBidAmount(12000, 5000, true, DEFAULT_INCREMENT_RULES, 5000)).toBe(17000);
+    expect(getNextBidAmount(17000, 5000, true, DEFAULT_INCREMENT_RULES, 2000)).toBe(19000);
+    expect(getNextBidAmount(12000, 5000, true, DEFAULT_INCREMENT_RULES, null)).toBe(12250);
+  });
 });
