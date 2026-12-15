@@ -8,6 +8,11 @@ export interface ParsedPlayerInput {
   basePrice: number;
   photoUrl: string | null;
   stats: {
+    srNo?: number;
+    formNo?: number;
+    villageName?: string;
+    mobileNo?: string;
+    age?: number;
     battingStyle?: string;
     bowlingStyle?: string;
     matches?: number;
@@ -62,13 +67,21 @@ function toOptionalNumber(val: unknown): number | undefined {
   return Number.isFinite(num) ? num : undefined;
 }
 
-export function parsePlayerRows(rows: Record<string, unknown>[]): ExcelParseResult {
+export function parsePlayerRows(
+  rows: Record<string, unknown>[],
+  headerRowNumber = 1
+): ExcelParseResult {
   const validPlayers: ParsedPlayerInput[] = [];
   const errors: { rowNumber: number; message: string }[] = [];
 
   rows.forEach((row, index) => {
-    const rowNumber = index + 2; // 1-indexed + header row
-    const rawName = getField(row, ['Name', 'Player Name', 'Player']);
+    const hasAnyValue = Object.entries(row).some(
+      ([k, v]) => !k.startsWith('__EMPTY') && v !== undefined && v !== null && String(v).trim() !== ''
+    );
+    if (!hasAnyValue) return;
+
+    const rowNumber = index + headerRowNumber + 1;
+    const rawName = getField(row, ['Player Name', 'Name', 'Player']);
     const name = typeof rawName === 'string' ? rawName.trim() : String(rawName ?? '').trim();
 
     if (!name) {
@@ -93,15 +106,22 @@ export function parsePlayerRows(rows: Record<string, unknown>[]): ExcelParseResu
       return;
     }
 
-    const rawCategory = getField(row, ['Category', 'Set', 'Category/Set', 'Tier']);
+    const rawCategory = getField(row, ['Group', 'Category', 'Set', 'Category/Set', 'Tier', 'Grade']);
     const categorySet = rawCategory ? String(rawCategory).trim() : 'General';
 
-    const rawPhoto = getField(row, ['Photo URL', 'Photo', 'Image URL', 'Image']);
+    const rawPhoto = getField(row, ['Player Photo', 'Photo URL', 'Photo', 'Image URL', 'Image']);
     const photoUrl = rawPhoto ? String(rawPhoto).trim() : null;
+
+    const srNo = toOptionalNumber(getField(row, ['SR NO', 'SR NO.', 'SR. NO.', 'SR', 'S.NO', 'S NO']));
+    const formNo = toOptionalNumber(getField(row, ['FORM NO', 'FORM NO.', 'FORM']));
+    const rawVillage = getField(row, ['Village Name', 'Village', 'City', 'Location', 'Home']);
+    const villageName = rawVillage ? String(rawVillage).trim() : undefined;
+    const rawMobile = getField(row, ['Mobile No', 'Mobile No.', 'Mobile', 'Phone', 'Contact']);
+    const mobileNo = rawMobile !== undefined ? String(rawMobile).trim() : undefined;
+    const age = toOptionalNumber(getField(row, ['Age']));
 
     const battingStyle = getField(row, ['Batting Style', 'Batting']);
     const bowlingStyle = getField(row, ['Bowling Style', 'Bowling']);
-    const city = getField(row, ['City', 'Location', 'Home']);
 
     validPlayers.push({
       name,
@@ -110,17 +130,49 @@ export function parsePlayerRows(rows: Record<string, unknown>[]): ExcelParseResu
       basePrice,
       photoUrl,
       stats: {
+        srNo,
+        formNo,
+        villageName,
+        mobileNo: mobileNo || undefined,
+        age,
         battingStyle: battingStyle ? String(battingStyle).trim() : undefined,
         bowlingStyle: bowlingStyle ? String(bowlingStyle).trim() : undefined,
         matches: toOptionalNumber(getField(row, ['Matches', 'Mat'])),
         runs: toOptionalNumber(getField(row, ['Runs'])),
         wickets: toOptionalNumber(getField(row, ['Wickets', 'Wkts'])),
-        city: city ? String(city).trim() : undefined,
+        city: villageName,
       },
     });
   });
 
   return { validPlayers, errors };
+}
+
+export function extractSheetRowsWithHeader(sheet: XLSX.WorkSheet): {
+  rows: Record<string, unknown>[];
+  headerRowNumber: number;
+} {
+  const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: '' });
+  const headerTargets = new Set(['player name', 'name', 'player']);
+  let headerIdx = 0;
+
+  for (let i = 0; i < Math.min(matrix.length, 15); i++) {
+    const row = matrix[i];
+    if (!Array.isArray(row)) continue;
+    const hasPlayerHeader = row.some(
+      (cell) => typeof cell === 'string' && headerTargets.has(cell.trim().toLowerCase())
+    );
+    if (hasPlayerHeader) {
+      headerIdx = i;
+      break;
+    }
+  }
+
+  const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, {
+    range: headerIdx,
+    defval: '',
+  });
+  return { rows, headerRowNumber: headerIdx + 1 };
 }
 
 export async function parsePlayerExcelFile(file: File): Promise<ExcelParseResult> {
@@ -131,45 +183,53 @@ export async function parsePlayerExcelFile(file: File): Promise<ExcelParseResult
     return { validPlayers: [], errors: [{ rowNumber: 1, message: 'Workbook has no sheets' }] };
   }
   const sheet = workbook.Sheets[firstSheet];
-  const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '' });
-  return parsePlayerRows(rows);
+  const { rows, headerRowNumber } = extractSheetRowsWithHeader(sheet);
+  return parsePlayerRows(rows, headerRowNumber);
 }
 
 export function buildPlayerTemplateWorkbook(): XLSX.WorkBook {
   const sampleRows = [
     {
-      Name: 'Aarav Sharma',
+      'SR NO': 1,
+      'FORM NO': 29,
+      GROUP: 'A',
+      'PLAYER NAME': 'Aarav Sharma',
+      'VILLAGE NAME': 'Moriya',
+      'MOBILE NO': '9876543210',
       Role: 'Batsman',
-      Category: 'Platinum',
+      Age: 24,
       'Base Price': 500,
-      'Photo URL': '',
+      'Player Photo': '',
     },
     {
-      Name: 'Rohan Verma',
+      'SR NO': 2,
+      'FORM NO': 14,
+      GROUP: 'B',
+      'PLAYER NAME': 'Rohan Verma',
+      'VILLAGE NAME': 'Mengal',
+      'MOBILE NO': '9876543211',
       Role: 'All-Rounder',
-      Category: 'Platinum',
-      'Base Price': 500,
-      'Photo URL': '',
+      Age: 26,
+      'Base Price': 400,
+      'Player Photo': '',
     },
     {
-      Name: 'Vikram Patel',
+      'SR NO': 3,
+      'FORM NO': 72,
+      GROUP: 'C',
+      'PLAYER NAME': 'Vikram Patel',
+      'VILLAGE NAME': 'Salemkot',
+      'MOBILE NO': '9876543212',
       Role: 'Bowler',
-      Category: 'Gold',
+      Age: 22,
       'Base Price': 300,
-      'Photo URL': '',
-    },
-    {
-      Name: 'Kabir Nair',
-      Role: 'Wicketkeeper',
-      Category: 'Gold',
-      'Base Price': 300,
-      'Photo URL': '',
+      'Player Photo': '',
     },
   ];
 
   const wb = XLSX.utils.book_new();
   const ws = XLSX.utils.json_to_sheet(sampleRows);
-  XLSX.utils.book_append_sheet(wb, ws, 'Players');
+  XLSX.utils.book_append_sheet(wb, ws, 'FULL LIST');
   return wb;
 }
 
@@ -218,9 +278,14 @@ export function buildAuctionExportWorkbook(
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(squadRows), 'Team Squads');
 
   const allPlayerRows = players.map((p) => ({
-    Name: p.name,
+    'SR NO': p.stats?.srNo ?? '',
+    'FORM NO': p.stats?.formNo ?? '',
+    GROUP: p.categorySet,
+    'PLAYER NAME': p.name,
+    'VILLAGE NAME': p.stats?.villageName ?? p.stats?.city ?? '',
+    'MOBILE NO': p.stats?.mobileNo ?? '',
     Role: p.role,
-    Category: p.categorySet,
+    Age: p.stats?.age ?? '',
     'Base Price': p.basePrice,
     Status: p.status.toUpperCase(),
     'Sold To': p.soldToTeamId ? (teamMap.get(p.soldToTeamId)?.name ?? '') : '',
@@ -266,9 +331,13 @@ export function buildSingleTeamWorkbook(
 
   const squadRows = squad.map((p, idx) => ({
     '#': idx + 1,
+    'FORM NO': p.stats?.formNo ?? '',
     Player: p.name,
+    'VILLAGE NAME': p.stats?.villageName ?? p.stats?.city ?? '',
+    'MOBILE NO': p.stats?.mobileNo ?? '',
     Role: p.role,
-    Category: p.categorySet,
+    Age: p.stats?.age ?? '',
+    Group: p.categorySet,
     'Base Price': p.basePrice,
     'Sold Price': p.soldPrice ?? 0,
   }));

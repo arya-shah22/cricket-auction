@@ -191,6 +191,21 @@ export function ScreenPage() {
                     </strong>
                   </span>
                 </div>
+                {(currentPlayer.stats?.villageName ||
+                  currentPlayer.stats?.age !== undefined ||
+                  currentPlayer.stats?.formNo !== undefined) && (
+                  <div className="flex flex-wrap items-center justify-center gap-3 text-sm sm:text-base text-slate-300">
+                    {currentPlayer.stats.villageName && (
+                      <span>{currentPlayer.stats.villageName}</span>
+                    )}
+                    {currentPlayer.stats.age !== undefined && (
+                      <span>• Age {currentPlayer.stats.age}</span>
+                    )}
+                    {currentPlayer.stats.formNo !== undefined && (
+                      <span>• Form #{currentPlayer.stats.formNo}</span>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* 4. Big Fonts: Current Bid & Leading Team */}

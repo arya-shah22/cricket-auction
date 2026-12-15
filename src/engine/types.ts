@@ -70,6 +70,10 @@ export interface PlayerRadar {
 }
 
 export interface PlayerStats {
+  srNo?: number;
+  formNo?: number;
+  villageName?: string;
+  mobileNo?: string;
   age?: number;
   battingStyle?: string;
   bowlingStyle?: string;

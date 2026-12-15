@@ -167,6 +167,21 @@ export function LivePlayerPage() {
                   </strong>
                 </span>
               </div>
+              {(currentPlayer.stats?.villageName ||
+                currentPlayer.stats?.age !== undefined ||
+                currentPlayer.stats?.formNo !== undefined) && (
+                <div className="flex flex-wrap items-center justify-center gap-2 text-xs sm:text-sm text-slate-300">
+                  {currentPlayer.stats.villageName && (
+                    <span>{currentPlayer.stats.villageName}</span>
+                  )}
+                  {currentPlayer.stats.age !== undefined && (
+                    <span>• Age {currentPlayer.stats.age}</span>
+                  )}
+                  {currentPlayer.stats.formNo !== undefined && (
+                    <span>• Form #{currentPlayer.stats.formNo}</span>
+                  )}
+                </div>
+              )}
 
               {/* 4. Big Fonts: Current Bid & Leading Team */}
               <div className="w-full rounded-xl bg-[#070a10]/90 border border-white/10 p-4 space-y-3">

@@ -884,6 +884,15 @@ export function AdminPage() {
                             <strong className="text-amber-300 tabular-nums">
                               {formatCurrency(currentPlayer.basePrice, auction.currencyLabel)}
                             </strong>
+                            {currentPlayer.stats?.villageName && (
+                              <> • {currentPlayer.stats.villageName}</>
+                            )}
+                            {currentPlayer.stats?.age !== undefined && (
+                              <> • Age {currentPlayer.stats.age}</>
+                            )}
+                            {currentPlayer.stats?.formNo !== undefined && (
+                              <> • Form #{currentPlayer.stats.formNo}</>
+                            )}
                           </p>
                         </div>
                       </div>
@@ -1636,7 +1645,7 @@ export function AdminPage() {
                   <div>
                     <h3 className="font-bold text-white text-sm">Bulk Excel / CSV Import</h3>
                     <p className="text-xs text-slate-400">
-                      Upload .xlsx or .csv with Name, Role (Batsman/Bowler/All-Rounder/Wicketkeeper), Category, Base Price, Photo URL
+                      Upload .xlsx or .csv with SR NO, Form No, Group, Player Name, Village Name, Mobile No, Role, Age, Base Price, Player Photo
                     </p>
                   </div>
                 </div>
@@ -1683,6 +1692,20 @@ export function AdminPage() {
                       Confirm Import
                     </button>
                   </div>
+                  {excelPreview.errors.length > 0 && (
+                    <div className="text-[11px] text-red-300/90 space-y-0.5 max-h-28 overflow-y-auto border-t border-white/10 pt-2">
+                      {excelPreview.errors.slice(0, 8).map((err, i) => (
+                        <div key={i}>
+                          Row {err.rowNumber}: {err.message}
+                        </div>
+                      ))}
+                      {excelPreview.errors.length > 8 && (
+                        <div className="text-slate-400">
+                          +{excelPreview.errors.length - 8} more errors...
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -1834,11 +1857,22 @@ export function AdminPage() {
                       <div className="flex items-center gap-3">
                         <AvatarBadge src={p.photoUrl} name={p.name} size="sm" />
                         <div>
-                          <div className="font-semibold text-sm text-white">{p.name}</div>
-                          <div className="flex items-center gap-2 mt-0.5">
+                          <div className="font-semibold text-sm text-white">
+                            {p.stats?.srNo !== undefined && (
+                              <span className="text-slate-400 font-normal mr-1.5">
+                                #{p.stats.srNo}
+                              </span>
+                            )}
+                            {p.name}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 mt-0.5">
                             <RoleBadge role={p.role} />
                             <span className="text-xs text-slate-400">
                               {p.categorySet} • Base {formatCurrency(p.basePrice, auction.currencyLabel)}
+                              {p.stats?.villageName && ` • ${p.stats.villageName}`}
+                              {p.stats?.age !== undefined && ` • Age ${p.stats.age}`}
+                              {p.stats?.formNo !== undefined && ` • Form #${p.stats.formNo}`}
+                              {p.stats?.mobileNo && ` • ${p.stats.mobileNo}`}
                             </span>
                           </div>
                         </div>

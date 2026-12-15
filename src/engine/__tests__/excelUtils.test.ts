@@ -1,9 +1,11 @@
+import * as XLSX from 'xlsx';
 import { describe, expect, it } from 'vitest';
 import {
   buildAuctionExportWorkbook,
   buildPlayerTemplateWorkbook,
   buildSingleTeamWorkbook,
   buildTeamShareText,
+  extractSheetRowsWithHeader,
   parsePlayerRows,
 } from '../excelUtils';
 import { createDemoBundle } from '../../services/demoData';
@@ -26,9 +28,42 @@ describe('excelUtils', () => {
     expect(res.errors[1].rowNumber).toBe(5);
   });
 
+  it('extracts BPL-style sheet with title banner rows above header and maps all 10 columns', () => {
+    const sheet = XLSX.utils.aoa_to_sheet([
+      ['', 'BARGAM PREMIER LEAGUE - 2027 (BPL 4)'],
+      [],
+      ['', 'SR NO', 'FORM NO', 'GROUP', 'PLAYER NAME', 'VILLAGE NAME', 'MOBILE NO', 'Role', 'Age', 'Base Price', 'Player Photo'],
+      ['', 1, 29, 'A', 'NEEL S MEHTA', 'MENGAL', '9173382314', 'All-Rounder', 25, 500, 'https://example.com/neel.jpg'],
+      ['', 2, 3, 'B', 'AVI GANDHI', 'MORIYA', '8866207831', 'Batsman', 22, 300, ''],
+    ]);
+
+    const { rows, headerRowNumber } = extractSheetRowsWithHeader(sheet);
+    expect(headerRowNumber).toBe(3);
+
+    const res = parsePlayerRows(rows, headerRowNumber);
+    expect(res.errors).toHaveLength(0);
+    expect(res.validPlayers).toHaveLength(2);
+    expect(res.validPlayers[0]).toMatchObject({
+      name: 'NEEL S MEHTA',
+      role: 'All-Rounder',
+      categorySet: 'A',
+      basePrice: 500,
+      photoUrl: 'https://example.com/neel.jpg',
+      stats: {
+        srNo: 1,
+        formNo: 29,
+        villageName: 'MENGAL',
+        mobileNo: '9173382314',
+        age: 25,
+      },
+    });
+    expect(res.validPlayers[1].categorySet).toBe('B');
+    expect(res.validPlayers[1].photoUrl).toBeNull();
+  });
+
   it('builds template and export workbooks with expected sheets', () => {
     const templateWb = buildPlayerTemplateWorkbook();
-    expect(templateWb.SheetNames).toContain('Players');
+    expect(templateWb.SheetNames).toContain('FULL LIST');
 
     const demo = createDemoBundle();
     const exportWb = buildAuctionExportWorkbook(demo.auction, demo.teams, demo.players);
