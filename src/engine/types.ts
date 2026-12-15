@@ -30,6 +30,7 @@ export interface Auction {
   id: string;
   name: string;
   tagline: string;
+  mainSponsors?: string;
   logoUrl: string | null;
   currencyLabel: string;
   defaultPurse: number;

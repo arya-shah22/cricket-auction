@@ -31,6 +31,7 @@ import { AvatarBadge } from '../components/AvatarBadge';
 import { CountdownBadge } from '../components/CountdownBadge';
 import { PlayerPortrait } from '../components/PlayerPortrait';
 import { RoleBadge } from '../components/RoleBadge';
+import { SponsorsEditor } from '../components/SponsorsEditor';
 import {
   canTeamBid,
   findCategoryConfig,
@@ -108,6 +109,7 @@ export function AdminPage() {
   const [editRollover, setEditRollover] = useState<boolean | null>(null);
   const [editCatConfigs, setEditCatConfigs] = useState<CategoryConfig[] | null>(null);
   const [walletCatTarget, setWalletCatTarget] = useState<string>('');
+  const [editMainSponsors, setEditMainSponsors] = useState<string | null>(null);
 
   const notify = (msg: string) => {
     setToast(msg);
@@ -383,7 +385,10 @@ export function AdminPage() {
               <h1 className="text-sm sm:text-base font-extrabold tracking-tight text-white uppercase">
                 {auction.name}
               </h1>
-              <p className="text-[11px] text-slate-400">{auction.tagline || 'Organizer Console'}</p>
+              <p className="text-[11px] text-slate-400">
+                {auction.tagline || 'Organizer Console'}
+                {auction.mainSponsors ? ` • Sponsors: ${auction.mainSponsors}` : ''}
+              </p>
             </div>
           </div>
 
@@ -2109,6 +2114,34 @@ export function AdminPage() {
                     }}
                     className="w-full text-xs text-slate-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-red-600 file:text-white"
                   />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">
+                    Main Sponsors (Optional)
+                  </label>
+                  <div className="space-y-2">
+                    <SponsorsEditor
+                      value={editMainSponsors ?? auction.mainSponsors ?? ''}
+                      onChange={(next) => setEditMainSponsors(next)}
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleAction(
+                          () =>
+                            auctionService.updateAuctionSettings(auction.id, {
+                              mainSponsors:
+                                (editMainSponsors ?? auction.mainSponsors ?? '').trim() ||
+                                undefined,
+                            }),
+                          'Main sponsors updated'
+                        )
+                      }
+                      className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold cursor-pointer"
+                    >
+                      Save Sponsors
+                    </button>
+                  </div>
                 </div>
                 <div className="grid grid-cols-3 gap-3 text-xs text-slate-300">
                   <div className="rounded-lg bg-[#070a10] p-3 border border-white/10">

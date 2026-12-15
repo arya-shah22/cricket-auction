@@ -8,6 +8,7 @@ import { CountdownBadge } from '../components/CountdownBadge';
 import { PlayerPortrait } from '../components/PlayerPortrait';
 import { RoleBadge } from '../components/RoleBadge';
 import { SoundToggleButton } from '../components/SoundToggleButton';
+import { parseSponsorList } from '../components/SponsorsEditor';
 import { formatCurrency } from '../engine/auctionMath';
 import { useAuctionBundle } from '../hooks/useAuctionBundle';
 import { useAuctionSounds } from '../hooks/useAuctionSounds';
@@ -79,7 +80,12 @@ export function LivePlayerPage() {
               <h1 className="text-sm sm:text-base font-extrabold uppercase truncate text-white">
                 {auction.name}
               </h1>
-              <p className="text-[11px] text-slate-400">Player Live Bids View (Read-Only)</p>
+              <p className="text-[11px] text-slate-400">
+                Player Live Bids View (Read-Only)
+                {parseSponsorList(auction.mainSponsors).length > 0
+                  ? ` • Sponsors: ${parseSponsorList(auction.mainSponsors).join(' • ')}`
+                  : ''}
+              </p>
             </div>
           </div>
           <div className="flex items-center gap-2">

@@ -102,6 +102,7 @@ if (channel) {
 export interface CreateAuctionInput {
   name: string;
   tagline?: string;
+  mainSponsors?: string;
   logoUrl?: string | null;
   currencyLabel: string;
   defaultPurse: number;
@@ -190,6 +191,7 @@ export const auctionService = {
         id,
         name: input.name.trim(),
         tagline: input.tagline?.trim() ?? '',
+        mainSponsors: input.mainSponsors?.trim() || undefined,
         logoUrl: input.logoUrl ?? null,
         currencyLabel: input.currencyLabel.trim() || 'Pts',
         defaultPurse: input.defaultPurse,
@@ -1456,6 +1458,7 @@ function mapAuctionFromDb(row: Record<string, unknown>): Auction {
     id: String(row.id),
     name: String(row.name),
     tagline: String(row.tagline ?? ''),
+    mainSponsors: row.main_sponsors ? String(row.main_sponsors) : undefined,
     logoUrl: (row.logo_url as string | null) ?? null,
     currencyLabel: String(row.currency_label ?? 'Pts'),
     defaultPurse: Number(row.default_purse ?? 10000),
@@ -1577,6 +1580,7 @@ async function saveBundleToSupabase(bundle: AuctionBundle): Promise<void> {
     id: a.id,
     name: a.name,
     tagline: a.tagline,
+    main_sponsors: a.mainSponsors ?? null,
     logo_url: a.logoUrl,
     currency_label: a.currencyLabel,
     default_purse: a.defaultPurse,

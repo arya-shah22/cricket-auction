@@ -12,6 +12,7 @@ import {
   Unlock,
   Users,
 } from 'lucide-react';
+import { SponsorsEditor } from '../components/SponsorsEditor';
 import { DEFAULT_INCREMENT_RULES } from '../engine/auctionMath';
 import type { Auction } from '../engine/types';
 import { auctionService } from '../services/auctionService';
@@ -33,6 +34,7 @@ export function HomePage({ initialPrompt = false }: { initialPrompt?: boolean })
 
   const [name, setName] = useState('');
   const [tagline, setTagline] = useState('Season 1 • Live Player Auction');
+  const [mainSponsors, setMainSponsors] = useState('');
   const [currencyLabel, setCurrencyLabel] = useState('Pts');
   const [defaultPurse, setDefaultPurse] = useState(10000);
   const [minSquadSize, setMinSquadSize] = useState(11);
@@ -72,6 +74,7 @@ export function HomePage({ initialPrompt = false }: { initialPrompt?: boolean })
       const created = await auctionService.createAuction({
         name,
         tagline,
+        mainSponsors,
         logoUrl,
         currencyLabel,
         defaultPurse: Number(defaultPurse),
@@ -270,6 +273,12 @@ export function HomePage({ initialPrompt = false }: { initialPrompt?: boolean })
                   onChange={(e) => setTagline(e.target.value)}
                   className="w-full rounded-lg bg-[#070a10] border border-white/15 px-3 py-2 text-sm focus:border-red-500 focus:outline-none"
                 />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-1">
+                  Main Sponsors (Optional)
+                </label>
+                <SponsorsEditor value={mainSponsors} onChange={setMainSponsors} />
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-400 mb-1">

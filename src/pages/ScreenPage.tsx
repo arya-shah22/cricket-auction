@@ -7,6 +7,7 @@ import { CountdownBadge } from '../components/CountdownBadge';
 import { PlayerPortrait } from '../components/PlayerPortrait';
 import { RoleBadge } from '../components/RoleBadge';
 import { SoundToggleButton } from '../components/SoundToggleButton';
+import { parseSponsorList } from '../components/SponsorsEditor';
 import { formatCurrency } from '../engine/auctionMath';
 import { useAuctionBundle } from '../hooks/useAuctionBundle';
 import { useAuctionSounds } from '../hooks/useAuctionSounds';
@@ -78,6 +79,21 @@ export function ScreenPage() {
             <p className="text-xs sm:text-sm text-slate-400">
               {auction.tagline || 'Live Player Auction'}
             </p>
+            {parseSponsorList(auction.mainSponsors).length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Main Sponsors:
+                </span>
+                {parseSponsorList(auction.mainSponsors).map((s, idx) => (
+                  <span
+                    key={`${s}-${idx}`}
+                    className="px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30"
+                  >
+                    {s}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
