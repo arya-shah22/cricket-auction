@@ -1689,69 +1689,94 @@ export function AdminPage() {
 
             <form
               onSubmit={handleAddPlayer}
-              className="broadcast-panel rounded-2xl p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3"
+              className="broadcast-panel rounded-2xl p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end"
             >
-              <input
-                required
-                value={pName}
-                onChange={(e) => setPName(e.target.value)}
-                placeholder="Player Name *"
-                className="rounded-lg bg-[#070a10] border border-white/15 px-3 py-2 text-sm"
-              />
-              <select
-                value={pRole}
-                onChange={(e) => setPRole(e.target.value as PlayerRole)}
-                className="rounded-lg bg-[#070a10] border border-white/15 px-3 py-2 text-sm"
-              >
-                <option value="Batsman">Batsman</option>
-                <option value="Bowler">Bowler</option>
-                <option value="All-Rounder">All-Rounder</option>
-                <option value="Wicketkeeper">Wicketkeeper</option>
-              </select>
-              <input
-                value={pSet}
-                onChange={(e) => setPSet(e.target.value)}
-                placeholder="Set (e.g. Platinum)"
-                className="rounded-lg bg-[#070a10] border border-white/15 px-3 py-2 text-sm"
-              />
-              <input
-                type="number"
-                value={pBase}
-                onChange={(e) => setPBase(Number(e.target.value))}
-                placeholder="Base Price"
-                className="rounded-lg bg-[#070a10] border border-white/15 px-3 py-2 text-sm"
-              />
-              <label className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#070a10] border border-white/15 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-white/5 cursor-pointer">
-                {pPhotoUrl ? (
-                  <>
-                    <img
-                      src={pPhotoUrl}
-                      alt="Preview"
-                      className="w-5 h-5 rounded object-cover"
-                    />
-                    <span className="text-emerald-400">Photo Ready</span>
-                  </>
-                ) : (
-                  <>
-                    <Upload className="w-3.5 h-3.5 text-slate-400" />
-                    <span>Upload Image</span>
-                  </>
-                )}
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                  Player Name *
+                </label>
                 <input
-                  type="file"
-                  accept="image/*"
-                  onChange={async (e) => {
-                    const f = e.target.files?.[0];
-                    if (!f) return;
-                    const url = await auctionService.uploadMedia(f, 'players');
-                    setPPhotoUrl(url);
-                  }}
-                  className="hidden"
+                  required
+                  value={pName}
+                  onChange={(e) => setPName(e.target.value)}
+                  placeholder="Player Name *"
+                  className="w-full rounded-lg bg-[#070a10] border border-white/15 px-3 py-2 text-sm"
                 />
-              </label>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                  Role
+                </label>
+                <select
+                  value={pRole}
+                  onChange={(e) => setPRole(e.target.value as PlayerRole)}
+                  className="w-full rounded-lg bg-[#070a10] border border-white/15 px-3 py-2 text-sm"
+                >
+                  <option value="Batsman">Batsman</option>
+                  <option value="Bowler">Bowler</option>
+                  <option value="All-Rounder">All-Rounder</option>
+                  <option value="Wicketkeeper">Wicketkeeper</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                  Category / Grade
+                </label>
+                <input
+                  value={pSet}
+                  onChange={(e) => setPSet(e.target.value)}
+                  placeholder="Set (e.g. Platinum)"
+                  className="w-full rounded-lg bg-[#070a10] border border-white/15 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                  Base Price ({auction.currencyLabel})
+                </label>
+                <input
+                  type="number"
+                  value={pBase}
+                  onChange={(e) => setPBase(Number(e.target.value))}
+                  placeholder="Base Price"
+                  className="w-full rounded-lg bg-[#070a10] border border-white/15 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                  Player Photo
+                </label>
+                <label className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[#070a10] border border-white/15 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-white/5 cursor-pointer h-[38px]">
+                  {pPhotoUrl ? (
+                    <>
+                      <img
+                        src={pPhotoUrl}
+                        alt="Preview"
+                        className="w-5 h-5 rounded object-cover"
+                      />
+                      <span className="text-emerald-400">Photo Ready</span>
+                    </>
+                  ) : (
+                    <>
+                      <Upload className="w-3.5 h-3.5 text-slate-400" />
+                      <span>Upload Image</span>
+                    </>
+                  )}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      if (!f) return;
+                      const url = await auctionService.uploadMedia(f, 'players');
+                      setPPhotoUrl(url);
+                    }}
+                    className="hidden"
+                  />
+                </label>
+              </div>
               <button
                 type="submit"
-                className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold text-sm cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold text-sm cursor-pointer h-[38px]"
               >
                 <Plus className="w-4 h-4" />
                 Add Player
