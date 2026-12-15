@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { AvatarBadge } from '../components/AvatarBadge';
 import { CountdownBadge } from '../components/CountdownBadge';
+import { PlayerPhotoPicker } from '../components/PlayerPhotoPicker';
 import { PlayerPortrait } from '../components/PlayerPortrait';
 import { RoleBadge } from '../components/RoleBadge';
 import { SponsorsEditor } from '../components/SponsorsEditor';
@@ -2310,36 +2311,13 @@ export function AdminPage() {
                 <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
                   Player Photo
                 </label>
-                <label className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[#070a10] border border-white/15 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-white/5 cursor-pointer h-[38px]">
-                  {uploadingField === 'add-player-photo' ? (
-                    <span className="text-amber-300">Uploading...</span>
-                  ) : pPhotoUrl ? (
-                    <>
-                      <img
-                        src={pPhotoUrl}
-                        alt="Preview"
-                        className="w-5 h-5 rounded object-cover"
-                      />
-                      <span className="text-emerald-400">Photo Ready</span>
-                    </>
-                  ) : (
-                    <>
-                      <Upload className="w-3.5 h-3.5 text-slate-400" />
-                      <span>Upload Image</span>
-                    </>
-                  )}
-                  <input
-                    type="file"
-                    accept="image/*"
-                    disabled={uploadingField === 'add-player-photo'}
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      e.target.value = '';
-                      void handleMediaUpload('add-player-photo', f, 'players', setPPhotoUrl);
-                    }}
-                    className="hidden"
-                  />
-                </label>
+                <PlayerPhotoPicker
+                  photoUrl={pPhotoUrl}
+                  uploading={uploadingField === 'add-player-photo'}
+                  onSelectFile={(f) =>
+                    void handleMediaUpload('add-player-photo', f, 'players', setPPhotoUrl)
+                  }
+                />
               </div>
               <div>
                 <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
@@ -2635,45 +2613,24 @@ export function AdminPage() {
                           placeholder="Form No"
                           className="rounded-lg bg-[#070a10] border border-white/15 px-2.5 py-1.5 text-xs"
                         />
-                        <label className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#070a10] border border-white/15 px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-white/5 cursor-pointer">
-                          {uploadingField === `edit-player-${p.id}` ? (
-                            <span className="text-amber-300">Uploading...</span>
-                          ) : editPPhotoUrl ? (
-                            <>
-                              <img
-                                src={editPPhotoUrl}
-                                alt="Preview"
-                                className="w-4 h-4 rounded object-cover"
-                              />
-                              <span className="text-emerald-400">Change Photo</span>
-                            </>
-                          ) : (
-                            <>
-                              <Upload className="w-3.5 h-3.5 text-slate-400" />
-                              <span>Upload Image</span>
-                            </>
-                          )}
-                          <input
-                            type="file"
-                            accept="image/*"
-                            disabled={uploadingField === `edit-player-${p.id}`}
-                            onChange={(e) => {
-                              const f = e.target.files?.[0];
-                              e.target.value = '';
-                              void handleMediaUpload(
-                                `edit-player-${p.id}`,
-                                f,
-                                'players',
-                                setEditPPhotoUrl
-                              );
-                            }}
-                            className="hidden"
-                          />
-                        </label>
+                        <PlayerPhotoPicker
+                          compact
+                          photoUrl={editPPhotoUrl}
+                          uploading={uploadingField === `edit-player-${p.id}`}
+                          onSelectFile={(f) =>
+                            void handleMediaUpload(
+                              `edit-player-${p.id}`,
+                              f,
+                              'players',
+                              setEditPPhotoUrl
+                            )
+                          }
+                        />
                         <div className="flex gap-1.5">
                           <button
                             type="submit"
-                            className="flex-1 py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-bold text-xs cursor-pointer"
+                            disabled={uploadingField === `edit-player-${p.id}`}
+                            className="flex-1 py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-bold text-xs cursor-pointer disabled:opacity-50"
                           >
                             Save
                           </button>
