@@ -55,11 +55,26 @@ export function AdminPage() {
   const { auctionId } = useParams<{ auctionId: string }>();
   const { bundle, setBundle, loading, error } = useAuctionBundle(auctionId);
 
+  const adminPinStorageKey = auctionId ? `cricbid_admin_pin_${auctionId}` : null;
+  const adminTabStorageKey = auctionId ? `cricbid_admin_tab_${auctionId}` : null;
+
   const [unlocked, setUnlocked] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
 
-  const [tab, setTab] = useState<AdminTab>('live');
+  const [tab, setTab] = useState<AdminTab>(() => {
+    try {
+      if (typeof sessionStorage !== 'undefined' && adminTabStorageKey) {
+        const saved = sessionStorage.getItem(adminTabStorageKey);
+        if (saved === 'live' || saved === 'teams' || saved === 'players' || saved === 'settings') {
+          return saved;
+        }
+      }
+    } catch {
+      // ignore storage access blocks
+    }
+    return 'live';
+  });
   const [bottomTab, setBottomTab] = useState<BottomPanelTab>('all');
   const [toast, setToast] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -217,6 +232,16 @@ export function AdminPage() {
     setJumpInput('');
   }, [activePlayerId]);
 
+  useEffect(() => {
+    try {
+      if (typeof sessionStorage !== 'undefined' && adminTabStorageKey) {
+        sessionStorage.setItem(adminTabStorageKey, tab);
+      }
+    } catch {
+      // ignore
+    }
+  }, [adminTabStorageKey, tab]);
+
   if (loading) {
     return (
       <div className="min-h-screen broadcast-bg flex items-center justify-center text-slate-300">
@@ -235,10 +260,28 @@ export function AdminPage() {
 
   const { auction, teams, players, state, bidsLog } = bundle;
 
-  if (!unlocked) {
+  let storedAdminPin: string | null = null;
+  try {
+    if (typeof sessionStorage !== 'undefined' && adminPinStorageKey) {
+      storedAdminPin = sessionStorage.getItem(adminPinStorageKey);
+    }
+  } catch {
+    storedAdminPin = null;
+  }
+
+  const isSessionUnlocked = unlocked || storedAdminPin === auction.adminPin;
+
+  if (!isSessionUnlocked) {
     const handleUnlock = (e: React.FormEvent) => {
       e.preventDefault();
       if (pinInput.trim() === auction.adminPin) {
+        try {
+          if (typeof sessionStorage !== 'undefined' && adminPinStorageKey) {
+            sessionStorage.setItem(adminPinStorageKey, auction.adminPin);
+          }
+        } catch {
+          // ignore
+        }
         setUnlocked(true);
         setPinError('');
       } else {

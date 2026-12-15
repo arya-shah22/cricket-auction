@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Camera, RefreshCw, Upload, X } from 'lucide-react';
 
 interface PlayerPhotoPickerProps {
@@ -14,8 +15,9 @@ function isTouchCameraDevice(): boolean {
 }
 
 /**
- * Dual-mode player photo input supporting gallery/file upload plus direct camera capture
- * (native OS camera on mobile touch devices; live WebRTC webcam modal on macOS/Windows).
+ * Dual-mode player photo picker supporting gallery/file upload plus direct camera capture.
+ * Uses in-app WebRTC camera preview whenever available so mobile browsers (Android/iOS)
+ * never background-kill the tab while opening an external camera app.
  */
 export function PlayerPhotoPicker({
   photoUrl,
@@ -29,7 +31,9 @@ export function PlayerPhotoPicker({
   const streamRef = useRef<MediaStream | null>(null);
 
   const [cameraOpen, setCameraOpen] = useState(false);
-  const [facingMode, setFacingMode] = useState<'environment' | 'user'>('user');
+  const [facingMode, setFacingMode] = useState<'environment' | 'user'>(() =>
+    isTouchCameraDevice() ? 'environment' : 'user'
+  );
   const [capturedPreview, setCapturedPreview] = useState<string | null>(null);
   const [capturedBlob, setCapturedBlob] = useState<Blob | null>(null);
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -50,7 +54,7 @@ export function PlayerPhotoPicker({
   const startWebcam = useCallback(
     async (mode: 'environment' | 'user') => {
       if (!navigator.mediaDevices?.getUserMedia) {
-        setCameraError('Live camera preview is unavailable here. Use Upload Image instead.');
+        setCameraError('Live camera preview requires HTTPS. Use Choose File or Device Camera.');
         return;
       }
       stopStream();
@@ -60,7 +64,11 @@ export function PlayerPhotoPicker({
         let stream: MediaStream;
         try {
           stream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: { ideal: mode }, width: { ideal: 960 }, height: { ideal: 960 } },
+            video: {
+              facingMode: { ideal: mode },
+              width: { ideal: 960, max: 1280 },
+              height: { ideal: 960, max: 1280 },
+            },
             audio: false,
           });
         } catch {
@@ -106,13 +114,19 @@ export function PlayerPhotoPicker({
 
   const handleCameraClick = () => {
     if (uploading) return;
-    if (isTouchCameraDevice() || !navigator.mediaDevices?.getUserMedia) {
-      cameraInputRef.current?.click();
+    // Prefer in-browser getUserMedia so Android Chrome / iOS Safari never suspend & kill the tab
+    if (
+      typeof navigator !== 'undefined' &&
+      typeof navigator.mediaDevices?.getUserMedia === 'function'
+    ) {
+      setFacingMode(isTouchCameraDevice() ? 'environment' : 'user');
+      setCapturedPreview(null);
+      setCapturedBlob(null);
+      setCameraOpen(true);
       return;
     }
-    setCapturedPreview(null);
-    setCapturedBlob(null);
-    setCameraOpen(true);
+    // Fallback on insecure HTTP LAN URLs where getUserMedia is unavailable
+    cameraInputRef.current?.click();
   };
 
   const handleCaptureFrame = () => {
@@ -152,6 +166,137 @@ export function PlayerPhotoPicker({
 
   const heightCls = compact ? 'py-1.5 text-xs' : 'h-[38px] py-2 text-xs';
   const bgCls = 'bg-[#070a10] border border-white/15 hover:bg-white/5';
+
+  const modalContent =
+    cameraOpen && typeof document !== 'undefined'
+      ? createPortal(
+          <div
+            className="fixed inset-0 z-[100] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Capture Player Photo"
+          >
+            <div className="w-full max-w-md rounded-2xl bg-[#0b101b] border border-white/15 p-4 space-y-3 shadow-2xl">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2 text-sm font-bold text-white">
+                  <Camera className="w-4 h-4 text-amber-400" />
+                  Capture Player Photo
+                </div>
+                <button
+                  type="button"
+                  onClick={closeModal}
+                  aria-label="Close camera"
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="relative aspect-[4/3] w-full rounded-xl overflow-hidden bg-black border border-white/10 flex items-center justify-center">
+                {cameraError ? (
+                  <div className="p-4 text-center space-y-3">
+                    <p className="text-xs text-red-300">{cameraError}</p>
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          closeModal();
+                          galleryInputRef.current?.click();
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-semibold text-white cursor-pointer"
+                      >
+                        Choose Image File
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          closeModal();
+                          cameraInputRef.current?.click();
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-amber-500/20 border border-amber-500/40 text-xs font-semibold text-amber-300 cursor-pointer"
+                      >
+                        Open Device Camera
+                      </button>
+                    </div>
+                  </div>
+                ) : capturedPreview ? (
+                  <img
+                    src={capturedPreview}
+                    alt="Captured player"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <>
+                    <video
+                      ref={videoRef}
+                      autoPlay
+                      playsInline
+                      muted
+                      onLoadedMetadata={() => void videoRef.current?.play().catch(() => {})}
+                      className="w-full h-full object-cover"
+                    />
+                    {startingCamera && (
+                      <span className="absolute text-xs text-slate-300 bg-black/60 px-3 py-1.5 rounded-full">
+                        Starting camera...
+                      </span>
+                    )}
+                  </>
+                )}
+              </div>
+
+              {!cameraError && (
+                <div className="flex items-center justify-between gap-2">
+                  {capturedPreview ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          URL.revokeObjectURL(capturedPreview);
+                          setCapturedPreview(null);
+                          setCapturedBlob(null);
+                        }}
+                        className="flex-1 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-white cursor-pointer"
+                      >
+                        Retake
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleConfirmCaptured}
+                        className="flex-1 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-xs font-black text-slate-950 cursor-pointer"
+                      >
+                        Use Photo
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFacingMode((m) => (m === 'user' ? 'environment' : 'user'))
+                        }
+                        className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-slate-200 cursor-pointer"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        Switch Camera
+                      </button>
+                      <button
+                        type="button"
+                        disabled={startingCamera}
+                        onClick={handleCaptureFrame}
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-xs font-black text-white cursor-pointer disabled:opacity-50"
+                      >
+                        <Camera className="w-4 h-4" />
+                        Capture Photo
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>,
+          document.body
+        )
+      : null;
 
   return (
     <>
@@ -206,7 +351,7 @@ export function PlayerPhotoPicker({
           <span>Camera</span>
         </button>
 
-        {/* Native mobile camera trigger (Android / iOS) */}
+        {/* Native mobile camera fallback (for non-HTTPS local LAN URLs or denied WebRTC) */}
         <input
           ref={cameraInputRef}
           type="file"
@@ -222,119 +367,7 @@ export function PlayerPhotoPicker({
         />
       </div>
 
-      {cameraOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Capture Player Photo"
-        >
-          <div className="w-full max-w-md rounded-2xl bg-[#0b101b] border border-white/15 p-4 space-y-3 shadow-2xl">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-sm font-bold text-white">
-                <Camera className="w-4 h-4 text-amber-400" />
-                Capture Player Photo
-              </div>
-              <button
-                type="button"
-                onClick={closeModal}
-                aria-label="Close camera"
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="relative aspect-[4/3] w-full rounded-xl overflow-hidden bg-black border border-white/10 flex items-center justify-center">
-              {cameraError ? (
-                <div className="p-4 text-center space-y-3">
-                  <p className="text-xs text-red-300">{cameraError}</p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      closeModal();
-                      galleryInputRef.current?.click();
-                    }}
-                    className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-semibold text-white cursor-pointer"
-                  >
-                    Choose Image File Instead
-                  </button>
-                </div>
-              ) : capturedPreview ? (
-                <img
-                  src={capturedPreview}
-                  alt="Captured player"
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <>
-                  <video
-                    ref={videoRef}
-                    autoPlay
-                    playsInline
-                    muted
-                    className="w-full h-full object-cover"
-                  />
-                  {startingCamera && (
-                    <span className="absolute text-xs text-slate-300 bg-black/60 px-3 py-1.5 rounded-full">
-                      Starting camera...
-                    </span>
-                  )}
-                </>
-              )}
-            </div>
-
-            {!cameraError && (
-              <div className="flex items-center justify-between gap-2">
-                {capturedPreview ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        URL.revokeObjectURL(capturedPreview);
-                        setCapturedPreview(null);
-                        setCapturedBlob(null);
-                      }}
-                      className="flex-1 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-white cursor-pointer"
-                    >
-                      Retake
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleConfirmCaptured}
-                      className="flex-1 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-xs font-black text-slate-950 cursor-pointer"
-                    >
-                      Use Photo
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setFacingMode((m) => (m === 'user' ? 'environment' : 'user'))
-                      }
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-slate-200 cursor-pointer"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      Switch Camera
-                    </button>
-                    <button
-                      type="button"
-                      disabled={startingCamera}
-                      onClick={handleCaptureFrame}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-xs font-black text-white cursor-pointer disabled:opacity-50"
-                    >
-                      <Camera className="w-4 h-4" />
-                      Capture Photo
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+      {modalContent}
     </>
   );
 }
