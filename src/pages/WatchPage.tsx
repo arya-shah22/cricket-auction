@@ -13,6 +13,7 @@ import {
 } from '../engine/auctionMath';
 import { useAuctionBundle } from '../hooks/useAuctionBundle';
 import { useAuctionSounds } from '../hooks/useAuctionSounds';
+import { usePlayerPhotoPreload } from '../hooks/usePlayerPhotoPreload';
 
 type WatchTab = 'squad' | 'teams' | 'players';
 
@@ -21,9 +22,13 @@ export function WatchPage() {
   const [searchParams] = useSearchParams();
   const teamToken = searchParams.get('team');
 
-  const { bundle, loading, error } = useAuctionBundle(auctionId);
+  const { bundle, loading, error } = useAuctionBundle(auctionId, {
+    skipBidsLog: true,
+    skipWalletTransactions: true,
+  });
   const [soundEnabled, setSoundEnabled] = useState(true);
   useAuctionSounds(bundle, soundEnabled);
+  const resolvePhotoUrl = usePlayerPhotoPreload(bundle);
   const [activeTab, setActiveTab] = useState<WatchTab>(teamToken ? 'squad' : 'teams');
   const [expandedTeamId, setExpandedTeamId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -219,7 +224,11 @@ export function WatchPage() {
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex items-center gap-3">
-                <PlayerPortrait src={currentPlayer.photoUrl} name={currentPlayer.name} size="sm" />
+                <PlayerPortrait
+                  src={resolvePhotoUrl(currentPlayer.photoUrl)}
+                  name={currentPlayer.name}
+                  size="sm"
+                />
                 <div>
                   <div className="font-bold text-white text-base">{currentPlayer.name}</div>
                   <div className="flex items-center gap-2 mt-1">

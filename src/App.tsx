@@ -1,16 +1,12 @@
 import { Suspense, lazy } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { LivePlayerPage } from './pages/LivePlayerPage';
+import { ScreenPage } from './pages/ScreenPage';
 
 const HomePage = lazy(() => import('./pages/HomePage').then((m) => ({ default: m.HomePage })));
 const AdminPage = lazy(() => import('./pages/AdminPage').then((m) => ({ default: m.AdminPage })));
-const ScreenPage = lazy(() =>
-  import('./pages/ScreenPage').then((m) => ({ default: m.ScreenPage }))
-);
 const WatchPage = lazy(() => import('./pages/WatchPage').then((m) => ({ default: m.WatchPage })));
-const LivePlayerPage = lazy(() =>
-  import('./pages/LivePlayerPage').then((m) => ({ default: m.LivePlayerPage }))
-);
 
 function RouteFallback() {
   return (

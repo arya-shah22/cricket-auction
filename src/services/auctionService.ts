@@ -128,6 +128,12 @@ function buildInitialCategoryWallets(
   return wallets;
 }
 
+export interface FetchBundleOptions {
+  skipBidsLog?: boolean;
+  skipWalletTransactions?: boolean;
+  bidsLimit?: number;
+}
+
 export const auctionService = {
   isCloudMode(): boolean {
     return isSupabaseConfigured;
@@ -235,9 +241,12 @@ export const auctionService = {
     return bundle;
   },
 
-  async getAuctionBundle(auctionId: string): Promise<AuctionBundle | null> {
+  async getAuctionBundle(
+    auctionId: string,
+    options?: FetchBundleOptions
+  ): Promise<AuctionBundle | null> {
     if (isSupabaseConfigured) {
-      return fetchBundleFromSupabase(auctionId);
+      return fetchBundleFromSupabase(auctionId, options);
     }
     const local = readLocalBundle(auctionId);
     if (local) {
@@ -1759,7 +1768,8 @@ export const auctionService = {
 
   subscribeToAuction(
     auctionId: string,
-    callback: (bundle: AuctionBundle) => void
+    callback: (bundle: AuctionBundle) => void,
+    options?: FetchBundleOptions
   ): () => void {
     if (isSupabaseConfigured) {
       const sb = getSupabaseClient()!;
@@ -1775,7 +1785,7 @@ export const auctionService = {
       const runFetch = async () => {
         const seq = ++fetchSeq;
         try {
-          const b = await fetchBundleFromSupabase(auctionId);
+          const b = await fetchBundleFromSupabase(auctionId, options);
           // Drop stale DB fetch if a newer broadcast or fetch completed while in flight
           if (b && seq === fetchSeq) {
             callback(b);
@@ -1807,7 +1817,7 @@ export const auctionService = {
         );
       };
 
-      const sub = sb
+      let channelBuilder = sb
         .channel(`auction-${auctionId}`)
         .on('broadcast', { event: 'bundle' }, (msg) => {
           const payload = msg.payload as AuctionBundle | undefined;
@@ -1836,18 +1846,22 @@ export const auctionService = {
           'postgres_changes',
           { event: '*', schema: 'public', table: 'players', filter: `auction_id=eq.${auctionId}` },
           refresh
-        )
-        .on(
+        );
+
+      if (!options?.skipBidsLog) {
+        channelBuilder = channelBuilder.on(
           'postgres_changes',
           { event: '*', schema: 'public', table: 'bids_log', filter: `auction_id=eq.${auctionId}` },
           refresh
-        )
-        .subscribe((status) => {
-          if (status === 'SUBSCRIBED') {
-            if (hasSubscribedOnce) syncNow();
-            hasSubscribedOnce = true;
-          }
-        });
+        );
+      }
+
+      const sub = channelBuilder.subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          if (hasSubscribedOnce) syncNow();
+          hasSubscribedOnce = true;
+        }
+      });
 
       const onVisibilityChange = () => {
         if (typeof document === 'undefined') return;
@@ -2095,34 +2109,43 @@ function mapAuctionFromDb(row: Record<string, unknown>): Auction {
   };
 }
 
-async function fetchBundleFromSupabase(auctionId: string): Promise<AuctionBundle | null> {
+async function fetchBundleFromSupabase(
+  auctionId: string,
+  options?: FetchBundleOptions
+): Promise<AuctionBundle | null> {
   const sb = getSupabaseClient()!;
-  const { data: auctionRow, error: auctionErr } = await sb
-    .from('auctions')
-    .select('*')
-    .eq('id', auctionId)
-    .maybeSingle();
+  const skipBids = Boolean(options?.skipBidsLog);
+  const skipTx = Boolean(options?.skipWalletTransactions);
+  const bidsLimit = options?.bidsLimit ?? 100;
 
-  assertSupabaseResult({ error: auctionErr }, 'fetch auction');
-  if (!auctionRow) return null;
+  const emptyListRes = Promise.resolve({ data: [] as never[], error: null });
 
-  const [teamsRes, playersRes, stateRes, bidsRes, txRes] = await Promise.all([
+  const [auctionRes, teamsRes, playersRes, stateRes, bidsRes, txRes] = await Promise.all([
+    sb.from('auctions').select('*').eq('id', auctionId).maybeSingle(),
     sb.from('teams').select('*').eq('auction_id', auctionId),
     sb.from('players').select('*').eq('auction_id', auctionId).order('sort_order'),
     sb.from('auction_state').select('*').eq('auction_id', auctionId).maybeSingle(),
-    sb
-      .from('bids_log')
-      .select('*')
-      .eq('auction_id', auctionId)
-      .order('created_at', { ascending: false })
-      .limit(100),
-    sb
-      .from('wallet_transactions')
-      .select('*')
-      .eq('auction_id', auctionId)
-      .order('created_at', { ascending: false })
-      .limit(100),
+    skipBids
+      ? emptyListRes
+      : sb
+          .from('bids_log')
+          .select('*')
+          .eq('auction_id', auctionId)
+          .order('created_at', { ascending: false })
+          .limit(bidsLimit),
+    skipTx
+      ? emptyListRes
+      : sb
+          .from('wallet_transactions')
+          .select('*')
+          .eq('auction_id', auctionId)
+          .order('created_at', { ascending: false })
+          .limit(100),
   ]);
+
+  assertSupabaseResult(auctionRes, 'fetch auction');
+  if (!auctionRes.data) return null;
+  const auctionRow = auctionRes.data;
 
   assertSupabaseResult(teamsRes, 'fetch teams');
   assertSupabaseResult(playersRes, 'fetch players');

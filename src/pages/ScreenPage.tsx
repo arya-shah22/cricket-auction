@@ -12,13 +12,18 @@ import { UpcomingAuctionPromo } from '../components/UpcomingAuctionPromo';
 import { formatCurrency } from '../engine/auctionMath';
 import { useAuctionBundle } from '../hooks/useAuctionBundle';
 import { useAuctionSounds } from '../hooks/useAuctionSounds';
+import { usePlayerPhotoPreload } from '../hooks/usePlayerPhotoPreload';
 
 export function ScreenPage() {
   const { auctionId } = useParams<{ auctionId: string }>();
-  const { bundle, loading, error } = useAuctionBundle(auctionId);
+  const { bundle, loading, error } = useAuctionBundle(auctionId, {
+    skipBidsLog: true,
+    skipWalletTransactions: true,
+  });
   const [soundEnabled, setSoundEnabled] = useState(true);
 
   useAuctionSounds(bundle, soundEnabled, true);
+  const resolvePhotoUrl = usePlayerPhotoPreload(bundle);
 
   if (loading) {
     return (
@@ -188,7 +193,11 @@ export function ScreenPage() {
 
             <div className="flex flex-col items-center text-center space-y-5 max-w-3xl mx-auto">
               {/* 1. Large Centered Player Photo */}
-              <PlayerPortrait src={currentPlayer.photoUrl} name={currentPlayer.name} size="xl" />
+              <PlayerPortrait
+                src={resolvePhotoUrl(currentPlayer.photoUrl)}
+                name={currentPlayer.name}
+                size="xl"
+              />
 
               {/* 2. Full Player Name */}
               <div className="space-y-2.5">

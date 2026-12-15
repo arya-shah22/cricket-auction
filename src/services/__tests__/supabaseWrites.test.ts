@@ -360,4 +360,18 @@ describe('Supabase Error Checking & Surgical Writes', () => {
 
     unsub();
   });
+
+  it('skips bids_log and wallet_transactions queries when skipBidsLog and skipWalletTransactions are true', async () => {
+    const bundle = await auctionService.getAuctionBundle('auc-1', {
+      skipBidsLog: true,
+      skipWalletTransactions: true,
+    });
+    expect(bundle).not.toBeNull();
+    expect(bundle!.bidsLog).toEqual([]);
+    expect(bundle!.walletTransactions).toEqual([]);
+    const tablesQueried = state.calls.filter((c) => c.op === 'select').map((c) => c.table);
+    expect(tablesQueried).toEqual(expect.arrayContaining(['auctions', 'teams', 'players', 'auction_state']));
+    expect(tablesQueried).not.toContain('bids_log');
+    expect(tablesQueried).not.toContain('wallet_transactions');
+  });
 });

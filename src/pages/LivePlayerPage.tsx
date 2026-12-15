@@ -12,6 +12,7 @@ import { UpcomingAuctionPromo } from '../components/UpcomingAuctionPromo';
 import { formatCurrency } from '../engine/auctionMath';
 import { useAuctionBundle } from '../hooks/useAuctionBundle';
 import { useAuctionSounds } from '../hooks/useAuctionSounds';
+import { usePlayerPhotoPreload } from '../hooks/usePlayerPhotoPreload';
 
 /**
  * Team Player Live Bids Link (/live/:auctionId)
@@ -19,10 +20,14 @@ import { useAuctionSounds } from '../hooks/useAuctionSounds';
  */
 export function LivePlayerPage() {
   const { auctionId } = useParams<{ auctionId: string }>();
-  const { bundle, loading, error } = useAuctionBundle(auctionId);
+  const { bundle, loading, error } = useAuctionBundle(auctionId, {
+    skipWalletTransactions: true,
+    bidsLimit: 25,
+  });
   const [soundEnabled, setSoundEnabled] = useState(true);
 
   useAuctionSounds(bundle, soundEnabled, true);
+  const resolvePhotoUrl = usePlayerPhotoPreload(bundle);
 
   if (loading) {
     return (
@@ -151,7 +156,11 @@ export function LivePlayerPage() {
               className="broadcast-panel-crimson rounded-2xl p-5 space-y-4 text-center flex flex-col items-center animate-player-enter"
             >
               {/* 1. Centered Player Photo */}
-              <PlayerPortrait src={currentPlayer.photoUrl} name={currentPlayer.name} size="lg" />
+              <PlayerPortrait
+                src={resolvePhotoUrl(currentPlayer.photoUrl)}
+                name={currentPlayer.name}
+                size="lg"
+              />
 
               {/* 2. Full Player Name */}
               <h2 className="text-2xl sm:text-3xl font-black text-white leading-tight">

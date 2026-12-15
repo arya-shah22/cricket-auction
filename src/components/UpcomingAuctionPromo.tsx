@@ -78,18 +78,52 @@ function AnimatedCounter({ value, delay = 0 }: { value: number; delay?: number }
   return <>{display}</>;
 }
 
+const PRELOADED_LOGOS = new Map<string, HTMLImageElement>();
+
+function preloadPromoImage(url: string) {
+  if (typeof Image === 'undefined' || PRELOADED_LOGOS.has(url)) return;
+  if (PRELOADED_LOGOS.size >= 40) {
+    const oldest = PRELOADED_LOGOS.keys().next().value;
+    if (oldest) PRELOADED_LOGOS.delete(oldest);
+  }
+  const img = new Image();
+  img.decoding = 'async';
+  img.src = url;
+  PRELOADED_LOGOS.set(url, img);
+  void img.decode?.().catch(() => {});
+}
+
+function useIsCompactViewport(): boolean {
+  const [isCompact, setIsCompact] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const sync = () => setIsCompact(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+
+  return isCompact;
+}
+
 function PromoLogo({
   src,
   name,
   colorHex = '#ef4444',
   sizeClass,
   fallbackTextClass = 'text-2xl sm:text-4xl',
+  useDropShadow = true,
 }: {
   src?: string | null;
   name: string;
   colorHex?: string;
   sizeClass: string;
   fallbackTextClass?: string;
+  useDropShadow?: boolean;
 }) {
   const [imgFailed, setImgFailed] = useState(false);
 
@@ -102,8 +136,12 @@ function PromoLogo({
       <img
         src={src}
         alt={name}
+        loading="eager"
+        decoding="sync"
         onError={() => setImgFailed(true)}
-        className={`${sizeClass} aspect-square shrink-0 object-contain rounded-2xl drop-shadow-[0_12px_28px_rgba(0,0,0,0.65)] select-none`}
+        className={`${sizeClass} aspect-square shrink-0 object-contain rounded-2xl ${
+          useDropShadow ? 'drop-shadow-[0_12px_28px_rgba(0,0,0,0.65)]' : ''
+        } select-none`}
       />
     );
   }
@@ -139,7 +177,8 @@ export function UpcomingAuctionPromo({
     () => formatScheduledAt(auction.scheduledAt),
     [auction.scheduledAt]
   );
-  const isMobile = variant === 'mobile';
+  const isCompactViewport = useIsCompactViewport();
+  const isMobile = variant === 'mobile' || isCompactViewport;
   const isBreak = mode === 'break';
   const breakLabel = breakMessage?.trim() || 'Dinner Break';
 
@@ -203,22 +242,19 @@ export function UpcomingAuctionPromo({
     setTeamSpotlightIdx(0);
   }, [auction.id]);
 
-  // Preload tournament and team logos so carousel/grid transitions render without flash
+  // Preload and decode tournament and team logos so carousel/grid transitions render without flash
   useEffect(() => {
-    if (typeof Image === 'undefined') return;
     const urls = [auction.logoUrl, ...teams.map((t) => t.logoUrl)].filter(
       (u): u is string => Boolean(u)
     );
-    urls.forEach((url) => {
-      const img = new Image();
-      img.src = url;
-    });
+    urls.forEach(preloadPromoImage);
   }, [auction.logoUrl, teams]);
 
+  const sceneCutKey = `${cycleCount}-${activeScene.id}`;
   const audioTriggerKey =
     activeScene.id === 'teams-carousel'
       ? `${cycleCount}-team-${safeTeamIdx}`
-      : `${cycleCount}-${activeScene.id}`;
+      : sceneCutKey;
 
   const { audioState, unlockAndPlay } = usePromoAudio(true, soundEnabled, audioTriggerKey, mode);
 
@@ -231,68 +267,79 @@ export function UpcomingAuctionPromo({
       }}
       className="relative min-h-[100dvh] w-full broadcast-bg text-white flex flex-col justify-between overflow-hidden select-none"
     >
-      {/* 1. Cinema Broadcast Atmosphere Layer */}
+      {/* 1. Cinema Broadcast Atmosphere Layer (GPU-lightweight on mobile to avoid swipe jank) */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-        <motion.div
-          animate={{ opacity: [0.35, 0.7, 0.35], scale: [1, 1.18, 1] }}
-          transition={{ duration: 6.5, repeat: Infinity, ease: 'easeInOut' }}
-          className="absolute -top-36 -left-24 w-[480px] h-[480px] rounded-full bg-red-600/20 blur-3xl"
-        />
-        <motion.div
-          animate={{ opacity: [0.28, 0.62, 0.28], scale: [1.1, 0.92, 1.1] }}
-          transition={{ duration: 7.8, repeat: Infinity, ease: 'easeInOut' }}
-          className="absolute -bottom-36 -right-24 w-[520px] h-[520px] rounded-full bg-amber-500/20 blur-3xl"
-        />
+        {isMobile ? (
+          <>
+            <div className="absolute -top-28 -left-24 w-[360px] h-[360px] rounded-full bg-[radial-gradient(circle,rgba(220,38,38,0.22)_0%,transparent_70%)]" />
+            <div className="absolute -bottom-28 -right-24 w-[380px] h-[380px] rounded-full bg-[radial-gradient(circle,rgba(245,158,11,0.18)_0%,transparent_70%)]" />
+            <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[520px] h-[520px] rounded-full border border-white/[0.04]" />
+            <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[340px] h-[340px] rounded-full border border-dashed border-amber-400/[0.07]" />
+          </>
+        ) : (
+          <>
+            <motion.div
+              animate={{ opacity: [0.35, 0.7, 0.35], scale: [1, 1.18, 1] }}
+              transition={{ duration: 6.5, repeat: Infinity, ease: 'easeInOut' }}
+              className="absolute -top-36 -left-24 w-[480px] h-[480px] rounded-full bg-red-600/20 blur-3xl"
+            />
+            <motion.div
+              animate={{ opacity: [0.28, 0.62, 0.28], scale: [1.1, 0.92, 1.1] }}
+              transition={{ duration: 7.8, repeat: Infinity, ease: 'easeInOut' }}
+              className="absolute -bottom-36 -right-24 w-[520px] h-[520px] rounded-full bg-amber-500/20 blur-3xl"
+            />
 
-        {/* Dual Volumetric Sweeping Stadium Floodlight Cones */}
-        <motion.div
-          animate={{ rotate: [-14, 16, -14] }}
-          transition={{ duration: 10, repeat: Infinity, ease: 'easeInOut' }}
-          className="absolute -top-[40%] left-[12%] w-56 h-[160%] bg-gradient-to-b from-amber-300/[0.06] via-red-500/[0.03] to-transparent blur-xl origin-top"
-        />
-        <motion.div
-          animate={{ rotate: [16, -14, 16] }}
-          transition={{ duration: 11, repeat: Infinity, ease: 'easeInOut' }}
-          className="absolute -top-[40%] right-[12%] w-56 h-[160%] bg-gradient-to-b from-red-400/[0.06] via-amber-400/[0.03] to-transparent blur-xl origin-top"
-        />
+            {/* Dual Volumetric Sweeping Stadium Floodlight Cones */}
+            <motion.div
+              animate={{ rotate: [-14, 16, -14] }}
+              transition={{ duration: 10, repeat: Infinity, ease: 'easeInOut' }}
+              className="absolute -top-[40%] left-[12%] w-56 h-[160%] bg-gradient-to-b from-amber-300/[0.06] via-red-500/[0.03] to-transparent blur-xl origin-top"
+            />
+            <motion.div
+              animate={{ rotate: [16, -14, 16] }}
+              transition={{ duration: 11, repeat: Infinity, ease: 'easeInOut' }}
+              className="absolute -top-[40%] right-[12%] w-56 h-[160%] bg-gradient-to-b from-red-400/[0.06] via-amber-400/[0.03] to-transparent blur-xl origin-top"
+            />
 
-        {/* Slow-Rotating Geometric Broadcast Radar Rings */}
-        <motion.div
-          animate={{ rotate: 360 }}
-          transition={{ duration: 48, repeat: Infinity, ease: 'linear' }}
-          className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[560px] h-[560px] sm:w-[760px] sm:h-[760px] rounded-full border border-white/[0.04]"
-        />
-        <motion.div
-          animate={{ rotate: -360 }}
-          transition={{ duration: 34, repeat: Infinity, ease: 'linear' }}
-          className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[380px] h-[380px] sm:w-[540px] sm:h-[540px] rounded-full border border-dashed border-amber-400/[0.08]"
-        />
+            {/* Slow-Rotating Geometric Broadcast Radar Rings */}
+            <motion.div
+              animate={{ rotate: 360 }}
+              transition={{ duration: 48, repeat: Infinity, ease: 'linear' }}
+              className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[560px] h-[560px] sm:w-[760px] sm:h-[760px] rounded-full border border-white/[0.04]"
+            />
+            <motion.div
+              animate={{ rotate: -360 }}
+              transition={{ duration: 34, repeat: Infinity, ease: 'linear' }}
+              className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[380px] h-[380px] sm:w-[540px] sm:h-[540px] rounded-full border border-dashed border-amber-400/[0.08]"
+            />
 
-        {/* Rising Golden Broadcast Embers */}
-        {FLOATING_EMBERS.map((p, i) => (
-          <motion.span
-            key={i}
-            style={{ left: p.left, width: p.size, height: p.size }}
-            initial={{ y: '105vh', opacity: 0 }}
-            animate={{ y: '-12vh', opacity: [0, 0.75, 0.4, 0] }}
-            transition={{
-              duration: p.duration,
-              delay: p.delay,
-              repeat: Infinity,
-              ease: 'linear',
-            }}
-            className="absolute rounded-full bg-amber-300 shadow-[0_0_8px_rgba(252,211,77,0.8)]"
-          />
-        ))}
+            {/* Rising Golden Broadcast Embers */}
+            {FLOATING_EMBERS.map((p, i) => (
+              <motion.span
+                key={i}
+                style={{ left: p.left, width: p.size, height: p.size }}
+                initial={{ y: '105vh', opacity: 0 }}
+                animate={{ y: '-12vh', opacity: [0, 0.75, 0.4, 0] }}
+                transition={{
+                  duration: p.duration,
+                  delay: p.delay,
+                  repeat: Infinity,
+                  ease: 'linear',
+                }}
+                className="absolute rounded-full bg-amber-300 shadow-[0_0_8px_rgba(252,211,77,0.8)]"
+              />
+            ))}
 
-        {/* Scene-Cut Optical Flare Flash */}
-        <motion.div
-          key={`flash-${audioTriggerKey}`}
-          initial={{ opacity: 0.42, scale: 0.72 }}
-          animate={{ opacity: 0, scale: 1.5 }}
-          transition={{ duration: 0.65, ease: 'easeOut' }}
-          className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(251,191,36,0.26)_0%,rgba(239,68,68,0.12)_35%,transparent_70%)]"
-        />
+            {/* Scene-Cut Optical Flare Flash (only between distinct scenes, never per team swipe) */}
+            <motion.div
+              key={`flash-${sceneCutKey}`}
+              initial={{ opacity: 0.36, scale: 0.78 }}
+              animate={{ opacity: 0, scale: 1.45 }}
+              transition={{ duration: 0.6, ease: 'easeOut' }}
+              className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(251,191,36,0.22)_0%,rgba(239,68,68,0.1)_35%,transparent_70%)]"
+            />
+          </>
+        )}
 
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_32%,rgba(4,6,12,0.86)_100%)]" />
       </div>
@@ -615,13 +662,12 @@ export function UpcomingAuctionPromo({
                   const absDiff = Math.abs(diff);
                   const isFront = diff === 0;
                   const isNeighbor = absDiff === 1;
-                  const radiusX = isMobile ? 185 : 370;
+                  const radiusX = isMobile ? 168 : 370;
 
                   const x = isFront ? 0 : isNeighbor ? Math.sign(diff) * radiusX : 0;
-                  const y = isFront ? 0 : isNeighbor ? -18 : -44;
-                  const scale = isFront ? 1.04 : isNeighbor ? (isMobile ? 0.68 : 0.76) : 0.48;
-                  const blurPx = isFront ? 0 : 4;
-                  const opacity = isFront ? 1 : isNeighbor ? 0.38 : 0;
+                  const y = isFront ? 0 : isNeighbor ? (isMobile ? -12 : -18) : -36;
+                  const scale = isFront ? (isMobile ? 1 : 1.04) : isNeighbor ? (isMobile ? 0.66 : 0.76) : 0.46;
+                  const opacity = isFront ? 1 : isNeighbor ? (isMobile ? 0.34 : 0.42) : 0;
                   const zIndex = isFront ? 40 : isNeighbor ? 20 : 5;
 
                   return (
@@ -633,21 +679,34 @@ export function UpcomingAuctionPromo({
                         y,
                         scale,
                         opacity,
-                        filter: `blur(${blurPx}px)`,
                       }}
                       transition={{
-                        duration: 0.6,
+                        duration: isMobile ? 0.48 : 0.6,
                         ease: [0.22, 1, 0.36, 1],
                       }}
                       style={{
                         zIndex,
-                        boxShadow: isFront
-                          ? `0 24px 70px -10px ${team.colorHex}75`
-                          : `0 8px 24px -8px ${team.colorHex}25`,
+                        willChange: isFront || isNeighbor ? 'transform, opacity' : 'auto',
+                        backfaceVisibility: 'hidden',
+                        WebkitBackfaceVisibility: 'hidden',
                         borderColor: isFront ? `${team.colorHex}aa` : `${team.colorHex}35`,
+                        ...(isMobile
+                          ? {}
+                          : {
+                              boxShadow: isFront
+                                ? `0 20px 56px -12px ${team.colorHex}65`
+                                : `0 8px 20px -8px ${team.colorHex}20`,
+                            }),
                       }}
-                      className="absolute w-[280px] sm:w-[380px] rounded-3xl bg-[#0a0f1d] border-2 p-6 sm:p-8 flex flex-col items-center text-center gap-4"
+                      className="pointer-events-none absolute w-[272px] sm:w-[380px] rounded-3xl bg-[#0a0f1d] border-2 p-6 sm:p-8 flex flex-col items-center text-center gap-4 overflow-hidden"
                     >
+                      {/* Depth dimming overlay for side cards instead of GPU-stalling CSS blur */}
+                      <div
+                        aria-hidden="true"
+                        style={{ opacity: isFront ? 0 : 0.35 }}
+                        className="pointer-events-none absolute inset-0 rounded-3xl bg-[#04060c] transition-opacity duration-300"
+                      />
+
                       {/* Top Neon Franchise Strip */}
                       <div
                         style={{ backgroundColor: team.colorHex }}
@@ -656,14 +715,14 @@ export function UpcomingAuctionPromo({
 
                       {/* Large Frameless Team Logo */}
                       <div className="relative mt-1 flex items-center justify-center">
-                        {isFront && (
-                          <motion.div
-                            animate={{ scale: [0.95, 1.1, 0.95], opacity: [0.35, 0.65, 0.35] }}
-                            transition={{ duration: 2.4, repeat: Infinity, ease: 'easeInOut' }}
-                            style={{ backgroundColor: team.colorHex }}
-                            className="pointer-events-none absolute -inset-4 rounded-full blur-2xl opacity-35"
-                          />
-                        )}
+                        <div
+                          aria-hidden="true"
+                          style={{
+                            background: `radial-gradient(circle, ${team.colorHex}45 0%, ${team.colorHex}14 45%, transparent 72%)`,
+                            opacity: isFront ? 1 : 0,
+                          }}
+                          className="pointer-events-none absolute -inset-6 rounded-full transition-opacity duration-300"
+                        />
                         <div className="relative">
                           <PromoLogo
                             src={team.logoUrl}
@@ -671,6 +730,7 @@ export function UpcomingAuctionPromo({
                             colorHex={team.colorHex}
                             sizeClass={isMobile ? 'h-32 w-32' : 'h-40 w-40 sm:h-44 sm:w-44'}
                             fallbackTextClass="text-4xl sm:text-5xl"
+                            useDropShadow={false}
                           />
                         </div>
                       </div>
@@ -751,10 +811,12 @@ export function UpcomingAuctionPromo({
                       damping: 16,
                     }}
                     style={{
-                      boxShadow: `0 12px 34px -8px ${team.colorHex}55`,
+                      ...(isMobile ? {} : { boxShadow: `0 12px 34px -8px ${team.colorHex}55` }),
                       borderColor: `${team.colorHex}66`,
                     }}
-                    className="relative overflow-hidden rounded-2xl bg-[#0a0f1b]/95 border p-4 sm:p-5 flex flex-col items-center justify-center text-center gap-3 backdrop-blur-md"
+                    className={`relative overflow-hidden rounded-2xl border p-4 sm:p-5 flex flex-col items-center justify-center text-center gap-3 ${
+                      isMobile ? 'bg-[#0a0f1b]' : 'bg-[#0a0f1b]/95 backdrop-blur-md'
+                    }`}
                   >
                     <motion.div
                       initial={{ scaleX: 0 }}
@@ -771,6 +833,7 @@ export function UpcomingAuctionPromo({
                         isMobile || teams.length > 6 ? 'h-20 w-20 sm:h-24 sm:w-24' : 'h-24 w-24 sm:h-28 sm:w-28'
                       }
                       fallbackTextClass="text-2xl sm:text-3xl"
+                      useDropShadow={false}
                     />
                     <div className="w-full font-black text-sm sm:text-lg text-white uppercase tracking-tight leading-snug">
                       {team.name}
