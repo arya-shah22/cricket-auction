@@ -1,5 +1,6 @@
 import { Suspense, lazy } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { DeveloperCreditBar } from './components/DeveloperCreditBar';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LivePlayerPage } from './pages/LivePlayerPage';
 import { ScreenPage } from './pages/ScreenPage';
@@ -20,17 +21,22 @@ export default function App() {
   return (
     <ErrorBoundary>
       <BrowserRouter>
-        <Suspense fallback={<RouteFallback />}>
-          <Routes>
-            <Route path="/" element={<HomePage />} />
-            <Route path="/organizer" element={<HomePage initialPrompt />} />
-            <Route path="/admin/:auctionId" element={<AdminPage />} />
-            <Route path="/screen/:auctionId" element={<ScreenPage />} />
-            <Route path="/watch/:auctionId" element={<WatchPage />} />
-            <Route path="/live/:auctionId" element={<LivePlayerPage />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </Suspense>
+        <div className="app-shell">
+          <DeveloperCreditBar />
+          <div className="app-shell-body">
+            <Suspense fallback={<RouteFallback />}>
+              <Routes>
+                <Route path="/" element={<HomePage />} />
+                <Route path="/organizer" element={<HomePage initialPrompt />} />
+                <Route path="/admin/:auctionId" element={<AdminPage />} />
+                <Route path="/screen/:auctionId" element={<ScreenPage />} />
+                <Route path="/watch/:auctionId" element={<WatchPage />} />
+                <Route path="/live/:auctionId" element={<LivePlayerPage />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </Suspense>
+          </div>
+        </div>
       </BrowserRouter>
     </ErrorBoundary>
   );

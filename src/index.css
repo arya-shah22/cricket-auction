@@ -115,6 +115,90 @@ dialog::backdrop {
   }
 }
 
+@keyframes dev-ticker-scroll {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.app-shell {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-shell-body {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-shell-body > div {
+  flex: 1 0 auto;
+  min-height: 0;
+}
+
+.dev-ticker-track {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  justify-content: center;
+}
+
+.dev-ticker-group {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  width: 100%;
+  justify-content: center;
+}
+
+.dev-ticker-item {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem 0.45rem;
+  padding-block: 0.2rem;
+  text-align: center;
+}
+
+.dev-ticker-clone {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dev-ticker-viewport:not(.is-paused) .dev-ticker-track {
+    width: max-content;
+    justify-content: flex-start;
+    will-change: transform;
+    animation: dev-ticker-scroll 36s linear infinite;
+  }
+
+  .dev-ticker-viewport:not(.is-paused) .dev-ticker-group {
+    width: auto;
+    justify-content: flex-start;
+  }
+
+  .dev-ticker-viewport:not(.is-paused) .dev-ticker-item {
+    flex-wrap: nowrap;
+    white-space: nowrap;
+    padding-block: 0;
+  }
+
+  .dev-ticker-viewport:not(.is-paused) .dev-ticker-clone {
+    display: flex;
+  }
+
+  .dev-ticker-viewport:not(.is-paused) .dev-ticker-item.dev-ticker-clone {
+    display: inline-flex;
+  }
+}
+
 .animate-stinger-sweep {
   animation: logo-stinger-sweep 1.25s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
