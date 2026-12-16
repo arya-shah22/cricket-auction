@@ -21,11 +21,18 @@ export interface SupabaseAuctionMetaRow {
   status: string;
 }
 
+export interface ImageDimensions {
+  width: number;
+  height: number;
+}
+
 export interface ResolvedOgMetadata {
   title: string;
   description: string;
   imageUrl: string;
   imageType?: 'image/jpeg' | 'image/png';
+  imageWidth?: number;
+  imageHeight?: number;
   canonicalUrl: string;
   redirectPath: string;
 }
@@ -68,7 +75,7 @@ function inferImageType(url: string): 'image/jpeg' | 'image/png' | undefined {
   return undefined;
 }
 
-function computeLogoVersionToken(logoUrl: string): string {
+export function computeLogoVersionToken(logoUrl: string): string {
   const clean = logoUrl.split('?')[0];
   const filePart = clean.split('/').pop() ?? '';
   const numericPrefix = filePart.match(/^\d{6,}/)?.[0];
@@ -81,8 +88,72 @@ function computeLogoVersionToken(logoUrl: string): string {
 }
 
 /**
- * Resolves a WhatsApp-friendly same-origin og:image URL so Meta/WhatsApp scrapers
- * avoid Supabase's `x-robots-tag: none`, `cache-control: private`, and bot cookies.
+ * Extracts width and height from PNG IHDR or JPEG SOF0/SOF2 headers cleanly without image libraries.
+ */
+export function parseImageDimensions(bytes: Uint8Array): ImageDimensions | null {
+  if (bytes.length < 11) return null;
+
+  // PNG signature: 89 50 4E 47 0D 0A 1A 0A, IHDR width@16, height@20
+  if (
+    bytes.length >= 24 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47
+  ) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const width = view.getUint32(16, false);
+    const height = view.getUint32(20, false);
+    if (width > 0 && height > 0) return { width, height };
+    return null;
+  }
+
+  // JPEG signature: FF D8
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) {
+    let offset = 2;
+    while (offset + 8 <= bytes.length) {
+      if (bytes[offset] !== 0xff) {
+        offset += 1;
+        continue;
+      }
+      while (offset < bytes.length && bytes[offset] === 0xff) {
+        offset += 1;
+      }
+      if (offset >= bytes.length) break;
+      const marker = bytes[offset];
+      offset += 1;
+
+      if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+        continue;
+      }
+      if (marker === 0xd9 || marker === 0xda) break;
+
+      if (offset + 2 > bytes.length) break;
+      const segLen = (bytes[offset] << 8) | bytes[offset + 1];
+      if (segLen < 2) break;
+
+      const isSof =
+        marker >= 0xc0 &&
+        marker <= 0xcf &&
+        marker !== 0xc4 &&
+        marker !== 0xc8 &&
+        marker !== 0xcc;
+      if (isSof && offset + 7 <= bytes.length) {
+        const height = (bytes[offset + 3] << 8) | bytes[offset + 4];
+        const width = (bytes[offset + 5] << 8) | bytes[offset + 6];
+        if (width > 0 && height > 0) return { width, height };
+      }
+
+      offset += segLen;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Resolves a clean extensioned same-origin og:image URL (ending in /logo.jpg or /logo.png)
+ * so WhatsApp/Android scrapers treat it as a static image and avoid Supabase bot headers.
  */
 export function resolveShareImageUrl(
   rawLogoUrl: string | null | undefined,
@@ -100,7 +171,8 @@ export function resolveShareImageUrl(
 
   if ((lower.startsWith('https://') || lower.startsWith('http://')) && auctionId?.trim()) {
     const version = computeLogoVersionToken(trimmed);
-    return `${origin}/api/og-image?id=${encodeURIComponent(auctionId.trim())}&v=${version}`;
+    const ext = inferImageType(trimmed) === 'image/png' ? 'png' : 'jpg';
+    return `${origin}/share-logo/${encodeURIComponent(auctionId.trim())}/${version}/logo.${ext}`;
   }
 
   if (lower.startsWith('https://')) {
@@ -153,12 +225,14 @@ export function buildOgMetadata(params: {
   auctionId: string;
   origin: string;
   auction: SupabaseAuctionMetaRow | null;
+  dimensions?: ImageDimensions | null;
+  requestedQuerySuffix?: string;
 }): ResolvedOgMetadata {
-  const { route, auctionId, origin, auction } = params;
+  const { route, auctionId, origin, auction, dimensions, requestedQuerySuffix } = params;
   const safeId = auctionId.trim();
   const redirectPath =
     route !== 'home' && safeId ? `/${route}/${encodeURIComponent(safeId)}` : '/';
-  const canonicalUrl = `${origin}${redirectPath}`;
+  const canonicalUrl = `${origin}${redirectPath}${requestedQuerySuffix ?? ''}`;
 
   if (!auction) {
     const fallbackImg = `${origin}/og-default.jpg`;
@@ -167,6 +241,8 @@ export function buildOgMetadata(params: {
       description: DEFAULT_DESCRIPTION,
       imageUrl: fallbackImg,
       imageType: 'image/jpeg',
+      imageWidth: 600,
+      imageHeight: 600,
       canonicalUrl,
       redirectPath,
     };
@@ -195,16 +271,17 @@ export function buildOgMetadata(params: {
 
   const description = descParts.join(' • ');
   const imageUrl = resolveShareImageUrl(auction.logo_url, origin, auction.id);
-  const imageType =
-    imageUrl.includes('/api/og-image')
-      ? inferImageType(auction.logo_url ?? '') ?? 'image/jpeg'
-      : inferImageType(imageUrl);
+  const usingFallback = imageUrl.endsWith('/og-default.jpg');
 
   return {
     title,
     description,
     imageUrl,
-    imageType,
+    imageType: usingFallback
+      ? 'image/jpeg'
+      : (inferImageType(auction.logo_url ?? '') ?? 'image/jpeg'),
+    imageWidth: usingFallback ? 600 : dimensions?.width,
+    imageHeight: usingFallback ? 600 : dimensions?.height,
     canonicalUrl,
     redirectPath,
   };
@@ -217,9 +294,13 @@ export function buildOgHtml(meta: ResolvedOgMetadata): string {
   const safeUrl = escapeHtml(meta.canonicalUrl);
   const safeRedirect = escapeHtml(meta.redirectPath);
 
-  const typeMeta = meta.imageType
-    ? `\n    <meta property="og:image:type" content="${meta.imageType}" />`
-    : '';
+  const extraImageMeta = [
+    meta.imageType ? `    <meta property="og:image:type" content="${meta.imageType}" />` : '',
+    meta.imageWidth ? `    <meta property="og:image:width" content="${meta.imageWidth}" />` : '',
+    meta.imageHeight ? `    <meta property="og:image:height" content="${meta.imageHeight}" />` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
 
   return `<!doctype html>
 <html lang="en">
@@ -234,8 +315,8 @@ export function buildOgHtml(meta: ResolvedOgMetadata): string {
     <meta property="og:title" content="${safeTitle}" />
     <meta property="og:description" content="${safeDesc}" />
     <meta property="og:image" content="${safeImage}" />
-    <meta property="og:image:secure_url" content="${safeImage}" />${typeMeta}
-    <meta property="og:image:alt" content="${safeTitle}" />
+    <meta property="og:image:secure_url" content="${safeImage}" />
+${extraImageMeta ? `${extraImageMeta}\n` : ''}    <meta property="og:image:alt" content="${safeTitle}" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="${safeTitle}" />
     <meta name="twitter:description" content="${safeDesc}" />
@@ -290,6 +371,27 @@ async function fetchAuctionMetadata(auctionId: string): Promise<SupabaseAuctionM
   }
 }
 
+async function fetchRemoteImageDimensions(logoUrl: string | null | undefined): Promise<ImageDimensions | null> {
+  const trimmed = logoUrl?.trim();
+  if (!trimmed || !trimmed.toLowerCase().startsWith('https://')) return null;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 1400);
+  try {
+    const res = await fetch(trimmed, {
+      headers: { Range: 'bytes=0-65535' },
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const buf = await res.arrayBuffer();
+    return parseImageDimensions(new Uint8Array(buf));
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export default async function handler(req: VercelRequestLike, res: VercelResponseLike) {
   const host = getHeader(req.headers, 'x-forwarded-host') || getHeader(req.headers, 'host');
   const rawProto = getHeader(req.headers, 'x-forwarded-proto') || 'https';
@@ -298,9 +400,21 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
 
   const route = normalizeOgRoute(getParam(req.query, 'route'));
   const auctionId = getParam(req.query, 'id');
+  const vParam = getParam(req.query, 'v');
+  const requestedQuerySuffix = vParam ? `?v=${encodeURIComponent(vParam)}` : '';
 
   const auction = route !== 'home' && auctionId ? await fetchAuctionMetadata(auctionId) : null;
-  const meta = buildOgMetadata({ route, auctionId, origin, auction });
+  const dimensions = auction?.logo_url
+    ? await fetchRemoteImageDimensions(auction.logo_url)
+    : null;
+  const meta = buildOgMetadata({
+    route,
+    auctionId,
+    origin,
+    auction,
+    dimensions,
+    requestedQuerySuffix,
+  });
 
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=60, stale-while-revalidate=300');

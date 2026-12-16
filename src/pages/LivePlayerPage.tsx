@@ -111,6 +111,7 @@ export function LivePlayerPage() {
             <ShareLinkButton
               auctionName={auction.name}
               tagline={auction.tagline}
+              logoUrl={auction.logoUrl}
               scheduledAt={auction.scheduledAt}
               auctionStatus={auction.status}
               hammerStatus={state.hammerStatus}

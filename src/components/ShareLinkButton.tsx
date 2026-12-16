@@ -6,6 +6,7 @@ import { shareTournamentLink, type ShareOutcome } from '../utils/shareLink';
 interface ShareLinkButtonProps {
   auctionName: string;
   tagline?: string;
+  logoUrl?: string | null;
   scheduledAt?: string;
   auctionStatus?: AuctionLifecycleStatus;
   hammerStatus?: HammerStatus;
@@ -20,6 +21,7 @@ interface ShareLinkButtonProps {
 export function ShareLinkButton({
   auctionName,
   tagline,
+  logoUrl,
   scheduledAt,
   auctionStatus,
   hammerStatus,
@@ -57,6 +59,7 @@ export function ShareLinkButton({
     const outcome = await shareTournamentLink({
       auctionName,
       tagline,
+      logoUrl,
       scheduledAt,
       auctionStatus,
       hammerStatus,

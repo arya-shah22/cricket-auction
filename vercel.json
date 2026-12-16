@@ -2,6 +2,10 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
     {
+      "source": "/share-logo/:id/:v/:file",
+      "destination": "/api/og-image?id=:id&v=:v"
+    },
+    {
       "source": "/",
       "has": [
         {

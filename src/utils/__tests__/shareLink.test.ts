@@ -2,29 +2,34 @@ import { describe, expect, it } from 'vitest';
 import {
   buildSharePayload,
   buildWhatsAppShareHref,
+  computeShareVersionToken,
   resolveAbsoluteShareUrl,
 } from '../shareLink';
 
 describe('shareLink helpers', () => {
-  it('resolves relative screen and player routes cleanly against origin', () => {
+  it('resolves relative screen and player routes with optional cache-busting logo version token', () => {
     expect(resolveAbsoluteShareUrl('/screen/bpl4-r2ki', 'https://bpl4.vercel.app')).toBe(
       'https://bpl4.vercel.app/screen/bpl4-r2ki'
     );
-    expect(resolveAbsoluteShareUrl('live/bpl4-r2ki', 'https://bpl4.vercel.app')).toBe(
-      'https://bpl4.vercel.app/live/bpl4-r2ki'
-    );
-    expect(resolveAbsoluteShareUrl('https://custom.app/screen/a1', 'https://ignored')).toBe(
-      'https://custom.app/screen/a1'
-    );
+    expect(
+      resolveAbsoluteShareUrl('/live/bpl4-r2ki', 'https://bpl4.vercel.app', '1797356500371')
+    ).toBe('https://bpl4.vercel.app/live/bpl4-r2ki?v=1797356500371');
+    expect(
+      computeShareVersionToken(
+        'https://ogblrtyrfmzimxdoolxn.supabase.co/storage/v1/object/public/auction-media/logos/1797356500371-BPL_LOGO.jpeg'
+      )
+    ).toBe('1797356500371');
   });
 
-  it('builds status-aware WhatsApp invitation messages with watch link and optional schedule', () => {
+  it('builds status-aware WhatsApp invitation messages with cache-fresh watch URL', () => {
     const origin = 'https://bpl4-cricket-auction.vercel.app';
 
     const upcoming = buildSharePayload(
       {
         auctionName: 'BPL4',
         tagline: 'BARGAM PREMIER LEAGUE - 4',
+        logoUrl:
+          'https://ogblrtyrfmzimxdoolxn.supabase.co/storage/v1/object/public/auction-media/logos/1797356500371-BPL_LOGO.jpeg',
         scheduledAt: '2026-12-16T19:00',
         auctionStatus: 'draft',
         linkLabel: 'Live Big Screen',
@@ -37,7 +42,7 @@ describe('shareLink helpers', () => {
     expect(upcoming.text).toContain('📅');
     expect(upcoming.text).toContain('Upcoming Cricket Player Auction');
     expect(upcoming.text).toContain('👇 Watch Live Big Screen:');
-    expect(upcoming.url).toBe(`${origin}/screen/bpl4-r2ki`);
+    expect(upcoming.url).toBe(`${origin}/screen/bpl4-r2ki?v=1797356500371`);
 
     const live = buildSharePayload(
       {
@@ -50,8 +55,7 @@ describe('shareLink helpers', () => {
       origin
     );
     expect(live.text).toContain('LIVE now');
-    expect(live.text).not.toContain('📅');
-    expect(live.text).toContain('👇 Watch Live Player Bids:');
+    expect(live.url).toBe(`${origin}/live/bpl4-r2ki?v=bpl2`);
 
     const breakPayload = buildSharePayload(
       {

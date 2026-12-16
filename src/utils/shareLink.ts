@@ -4,6 +4,7 @@ import type { AuctionLifecycleStatus, HammerStatus } from '../engine/types';
 export interface ShareTournamentLinkOptions {
   auctionName: string;
   tagline?: string;
+  logoUrl?: string | null;
   scheduledAt?: string;
   auctionStatus?: AuctionLifecycleStatus;
   hammerStatus?: HammerStatus;
@@ -14,15 +15,37 @@ export interface ShareTournamentLinkOptions {
 
 export type ShareOutcome = 'shared' | 'whatsapp' | 'copied' | 'cancelled' | 'failed';
 
-export function resolveAbsoluteShareUrl(pathOrUrl: string, origin?: string): string {
-  const trimmed = pathOrUrl.trim();
-  if (/^https?:\/\//i.test(trimmed)) {
-    return trimmed;
+export function computeShareVersionToken(logoUrl?: string | null): string {
+  const clean = logoUrl?.trim().split('?')[0];
+  if (!clean) return 'bpl2';
+  const filePart = clean.split('/').pop() ?? '';
+  const numericPrefix = filePart.match(/^\d{6,}/)?.[0];
+  if (numericPrefix) return numericPrefix;
+  let hash = 0;
+  for (let i = 0; i < clean.length; i++) {
+    hash = (hash * 31 + clean.charCodeAt(i)) >>> 0;
   }
-  const baseOrigin =
-    origin ?? (typeof window !== 'undefined' ? window.location.origin : '');
-  const normalizedPath = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
-  return `${baseOrigin}${normalizedPath}`;
+  return String(hash);
+}
+
+export function resolveAbsoluteShareUrl(
+  pathOrUrl: string,
+  origin?: string,
+  versionToken?: string
+): string {
+  const trimmed = pathOrUrl.trim();
+  let resolved: string;
+  if (/^https?:\/\//i.test(trimmed)) {
+    resolved = trimmed;
+  } else {
+    const baseOrigin = origin ?? (typeof window !== 'undefined' ? window.location.origin : '');
+    const normalizedPath = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+    resolved = `${baseOrigin}${normalizedPath}`;
+  }
+
+  if (!versionToken) return resolved;
+  const separator = resolved.includes('?') ? '&' : '?';
+  return `${resolved}${separator}v=${encodeURIComponent(versionToken)}`;
 }
 
 function buildInviteCallout(options: ShareTournamentLinkOptions): string {
@@ -49,7 +72,8 @@ export function buildSharePayload(options: ShareTournamentLinkOptions, origin?: 
   text: string;
   url: string;
 } {
-  const url = resolveAbsoluteShareUrl(options.pathOrUrl, origin);
+  const versionToken = computeShareVersionToken(options.logoUrl);
+  const url = resolveAbsoluteShareUrl(options.pathOrUrl, origin, versionToken);
   const name = options.auctionName.trim() || 'Live Cricket Auction';
   const tagline = options.tagline?.trim();
   const scheduled = formatScheduledAt(options.scheduledAt);
