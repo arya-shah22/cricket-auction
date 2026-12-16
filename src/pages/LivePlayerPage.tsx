@@ -111,6 +111,10 @@ export function LivePlayerPage() {
             <ShareLinkButton
               auctionName={auction.name}
               tagline={auction.tagline}
+              scheduledAt={auction.scheduledAt}
+              auctionStatus={auction.status}
+              hammerStatus={state.hammerStatus}
+              breakMessage={state.breakMessage}
               linkLabel="Live Player Bids"
               pathOrUrl={`/live/${auction.id}`}
             />

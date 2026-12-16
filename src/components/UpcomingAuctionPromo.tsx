@@ -388,6 +388,10 @@ export function UpcomingAuctionPromo({
           <ShareLinkButton
             auctionName={auction.name}
             tagline={auction.tagline}
+            scheduledAt={auction.scheduledAt}
+            auctionStatus={auction.status}
+            hammerStatus={isBreak ? 'break' : 'idle'}
+            breakMessage={breakMessage}
             linkLabel={variant === 'mobile' ? 'Live Player Bids' : 'Live Big Screen'}
             pathOrUrl={variant === 'mobile' ? `/live/${auction.id}` : `/screen/${auction.id}`}
           />

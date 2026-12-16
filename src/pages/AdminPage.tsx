@@ -2782,6 +2782,10 @@ export function AdminPage() {
                     <ShareLinkButton
                       auctionName={auction.name}
                       tagline={auction.tagline}
+                      scheduledAt={auction.scheduledAt}
+                      auctionStatus={auction.status}
+                      hammerStatus={state.hammerStatus}
+                      breakMessage={state.breakMessage}
                       linkLabel="Live Big Screen"
                       pathOrUrl={`/screen/${auction.id}`}
                       variant="button"
@@ -2804,6 +2808,10 @@ export function AdminPage() {
                     <ShareLinkButton
                       auctionName={auction.name}
                       tagline={auction.tagline}
+                      scheduledAt={auction.scheduledAt}
+                      auctionStatus={auction.status}
+                      hammerStatus={state.hammerStatus}
+                      breakMessage={state.breakMessage}
                       linkLabel="Live Player Bids"
                       pathOrUrl={`/live/${auction.id}`}
                       variant="button"
@@ -2826,6 +2834,10 @@ export function AdminPage() {
                     <ShareLinkButton
                       auctionName={auction.name}
                       tagline={auction.tagline}
+                      scheduledAt={auction.scheduledAt}
+                      auctionStatus={auction.status}
+                      hammerStatus={state.hammerStatus}
+                      breakMessage={state.breakMessage}
                       linkLabel="Squads & Tracker"
                       pathOrUrl={`/watch/${auction.id}`}
                       variant="button"

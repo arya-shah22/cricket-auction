@@ -1,10 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Share2 } from 'lucide-react';
+import type { AuctionLifecycleStatus, HammerStatus } from '../engine/types';
 import { shareTournamentLink, type ShareOutcome } from '../utils/shareLink';
 
 interface ShareLinkButtonProps {
   auctionName: string;
   tagline?: string;
+  scheduledAt?: string;
+  auctionStatus?: AuctionLifecycleStatus;
+  hammerStatus?: HammerStatus;
+  breakMessage?: string | null;
   linkLabel: string;
   pathOrUrl: string;
   variant?: 'pill' | 'button';
@@ -15,6 +20,10 @@ interface ShareLinkButtonProps {
 export function ShareLinkButton({
   auctionName,
   tagline,
+  scheduledAt,
+  auctionStatus,
+  hammerStatus,
+  breakMessage,
   linkLabel,
   pathOrUrl,
   variant = 'pill',
@@ -48,6 +57,10 @@ export function ShareLinkButton({
     const outcome = await shareTournamentLink({
       auctionName,
       tagline,
+      scheduledAt,
+      auctionStatus,
+      hammerStatus,
+      breakMessage,
       linkLabel,
       pathOrUrl,
     });

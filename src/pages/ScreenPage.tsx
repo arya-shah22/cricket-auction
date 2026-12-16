@@ -124,6 +124,10 @@ export function ScreenPage() {
           <ShareLinkButton
             auctionName={auction.name}
             tagline={auction.tagline}
+            scheduledAt={auction.scheduledAt}
+            auctionStatus={auction.status}
+            hammerStatus={state.hammerStatus}
+            breakMessage={state.breakMessage}
             linkLabel="Live Big Screen"
             pathOrUrl={`/screen/${auction.id}`}
           />
