@@ -112,6 +112,7 @@ export function AdminPage() {
   const [teamName, setTeamName] = useState('');
   const [teamCode, setTeamCode] = useState('');
   const [teamOwner, setTeamOwner] = useState('');
+  const [teamTshirtColor, setTeamTshirtColor] = useState('');
   const [teamColor, setTeamColor] = useState('#ef4444');
   const [teamPurse, setTeamPurse] = useState<string>('');
   const [teamLogoUrl, setTeamLogoUrl] = useState<string | null>(null);
@@ -119,6 +120,7 @@ export function AdminPage() {
   const [editTName, setEditTName] = useState('');
   const [editTCode, setEditTCode] = useState('');
   const [editTOwner, setEditTOwner] = useState('');
+  const [editTTshirtColor, setEditTTshirtColor] = useState('');
   const [editTColor, setEditTColor] = useState('#ef4444');
   const [editTLogoUrl, setEditTLogoUrl] = useState<string | null>(null);
 
@@ -481,6 +483,7 @@ export function AdminPage() {
           name: teamName,
           shortCode: teamCode || teamName.slice(0, 3).toUpperCase(),
           ownerName: teamOwner,
+          tshirtColor: teamTshirtColor,
           colorHex: teamColor,
           logoUrl: teamLogoUrl,
           initialPurse: teamPurse ? Number(teamPurse) : auction.defaultPurse,
@@ -491,6 +494,7 @@ export function AdminPage() {
     setTeamName('');
     setTeamCode('');
     setTeamOwner('');
+    setTeamTshirtColor('');
     setTeamPurse('');
     setTeamLogoUrl(null);
   };
@@ -1855,9 +1859,9 @@ export function AdminPage() {
           <div className="space-y-4">
             <form
               onSubmit={handleAddTeam}
-              className="broadcast-panel rounded-2xl p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3 items-end"
+              className="broadcast-panel rounded-2xl p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end"
             >
-              <div className="lg:col-span-2">
+              <div>
                 <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
                   Team Name *
                 </label>
@@ -1889,6 +1893,17 @@ export function AdminPage() {
                   value={teamOwner}
                   onChange={(e) => setTeamOwner(e.target.value)}
                   placeholder="Owner Name"
+                  className="w-full rounded-lg bg-[#070a10] border border-white/15 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                  T-Shirt Colour
+                </label>
+                <input
+                  value={teamTshirtColor}
+                  onChange={(e) => setTeamTshirtColor(e.target.value)}
+                  placeholder="e.g. Royal Blue"
                   className="w-full rounded-lg bg-[#070a10] border border-white/15 px-3 py-2 text-sm"
                 />
               </div>
@@ -1939,7 +1954,7 @@ export function AdminPage() {
                   />
                 </label>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="sm:col-span-2 flex items-center gap-2">
                 <input
                   type="color"
                   value={teamColor}
@@ -1974,7 +1989,9 @@ export function AdminPage() {
                         <div>
                           <div className="font-bold text-white">{team.name}</div>
                           <div className="text-xs text-slate-400">
-                            Owner: {team.ownerName || '—'} • Squad {count}/{auction.maxSquadSize}
+                            Owner: {team.ownerName || '—'}
+                            {team.tshirtColor ? ` • T-Shirt: ${team.tshirtColor}` : ''} • Squad{' '}
+                            {count}/{auction.maxSquadSize}
                           </div>
                         </div>
                       </div>
@@ -2063,6 +2080,7 @@ export function AdminPage() {
                             setEditTName(team.name);
                             setEditTCode(team.shortCode);
                             setEditTOwner(team.ownerName);
+                            setEditTTshirtColor(team.tshirtColor ?? '');
                             setEditTColor(team.colorHex);
                             setEditTLogoUrl(team.logoUrl);
                           }
@@ -2102,6 +2120,7 @@ export function AdminPage() {
                                   editTCode.trim().toUpperCase().slice(0, 4) ||
                                   editTName.trim().slice(0, 3).toUpperCase(),
                                 ownerName: editTOwner.trim(),
+                                tshirtColor: editTTshirtColor,
                                 colorHex: editTColor,
                                 logoUrl: editTLogoUrl,
                                 initialPurse: team.initialPurse,
@@ -2131,6 +2150,12 @@ export function AdminPage() {
                           value={editTOwner}
                           onChange={(e) => setEditTOwner(e.target.value)}
                           placeholder="Owner Name"
+                          className="rounded-lg bg-slate-900 border border-white/15 px-2.5 py-1.5"
+                        />
+                        <input
+                          value={editTTshirtColor}
+                          onChange={(e) => setEditTTshirtColor(e.target.value)}
+                          placeholder="T-Shirt Colour (e.g. Royal Blue)"
                           className="rounded-lg bg-slate-900 border border-white/15 px-2.5 py-1.5"
                         />
                         <div className="flex items-center gap-2">

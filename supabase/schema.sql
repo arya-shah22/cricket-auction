@@ -31,6 +31,7 @@ create table if not exists public.teams (
   name text not null,
   short_code text not null,
   color_hex text not null default '#10b981',
+  tshirt_color text not null default '',
   logo_url text,
   owner_name text not null default '',
   initial_purse integer not null,

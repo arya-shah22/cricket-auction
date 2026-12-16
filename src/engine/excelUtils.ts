@@ -302,6 +302,75 @@ export function downloadPlayerTemplate(): void {
   XLSX.writeFile(wb, 'cricket_auction_players_template.xlsx');
 }
 
+const SQUAD_SHEET_HEADERS = [
+  '#',
+  'FORM NO',
+  'PLAYER NAME',
+  'CATEGORY',
+  'AGE',
+  'MOBILE NO',
+  'VILLAGE NAME',
+  'ROLE',
+  'PTS (PURCHASE)',
+];
+
+function buildSquadWorksheet(teams: Team[], players: Player[]): XLSX.WorkSheet {
+  const aoa: unknown[][] = [];
+  const merges: XLSX.Range[] = [];
+
+  teams.forEach((team, tIdx) => {
+    const squad = players.filter((p) => p.status === 'sold' && p.soldToTeamId === team.id);
+    const tshirtText = team.tshirtColor?.trim() || 'Not Set';
+    const headingRowIdx = aoa.length;
+    aoa.push([`${team.name} (${team.shortCode}) — T-Shirt Colour: ${tshirtText}`]);
+    merges.push({
+      s: { r: headingRowIdx, c: 0 },
+      e: { r: headingRowIdx, c: SQUAD_SHEET_HEADERS.length - 1 },
+    });
+
+    aoa.push([...SQUAD_SHEET_HEADERS]);
+
+    if (squad.length === 0) {
+      aoa.push(['-', '', 'No players bought yet', '', '', '', '', '', '']);
+    } else {
+      squad.forEach((p, idx) => {
+        aoa.push([
+          idx + 1,
+          p.stats?.formNo ?? '',
+          p.name,
+          p.categorySet,
+          p.stats?.age ?? '',
+          p.stats?.mobileNo ? String(p.stats.mobileNo) : '',
+          p.stats?.villageName ?? p.stats?.city ?? '',
+          formatPlayerRoles(p),
+          p.soldPrice ?? 0,
+        ]);
+      });
+    }
+
+    if (tIdx + 1 < teams.length) {
+      aoa.push([]);
+    }
+  });
+
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  if (merges.length > 0) {
+    ws['!merges'] = merges;
+  }
+  ws['!cols'] = [
+    { wch: 5 },
+    { wch: 10 },
+    { wch: 26 },
+    { wch: 12 },
+    { wch: 7 },
+    { wch: 15 },
+    { wch: 16 },
+    { wch: 24 },
+    { wch: 16 },
+  ];
+  return ws;
+}
+
 export function buildAuctionExportWorkbook(
   _auction: Auction,
   teams: Team[],
@@ -316,6 +385,7 @@ export function buildAuctionExportWorkbook(
     return {
       Team: team.name,
       Code: team.shortCode,
+      'T-Shirt Colour': team.tshirtColor?.trim() || '-',
       Owner: team.ownerName,
       'Initial Purse': team.initialPurse,
       Spent: spent,
@@ -323,39 +393,57 @@ export function buildAuctionExportWorkbook(
       'Players Bought': squad.length,
     };
   });
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summaryRows), 'Summary');
+  const summaryWs = XLSX.utils.json_to_sheet(summaryRows);
+  summaryWs['!cols'] = [
+    { wch: 24 },
+    { wch: 8 },
+    { wch: 18 },
+    { wch: 28 },
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 16 },
+    { wch: 14 },
+  ];
+  XLSX.utils.book_append_sheet(wb, summaryWs, 'Summary');
 
-  const squadRows: Record<string, unknown>[] = [];
-  for (const team of teams) {
-    const squad = players.filter((p) => p.status === 'sold' && p.soldToTeamId === team.id);
-    for (const p of squad) {
-      squadRows.push({
-        Team: team.name,
-        Player: p.name,
-        Role: formatPlayerRoles(p),
-        Category: p.categorySet,
-        'Base Price': p.basePrice,
-        'Sold Price': p.soldPrice ?? 0,
-      });
-    }
-  }
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(squadRows), 'Team Squads');
+  const squadWs = buildSquadWorksheet(teams, players);
+  XLSX.utils.book_append_sheet(wb, squadWs, 'Team Squads');
 
-  const allPlayerRows = players.map((p) => ({
-    'SR NO': p.stats?.srNo ?? '',
-    'FORM NO': p.stats?.formNo ?? '',
-    GROUP: p.categorySet,
-    'PLAYER NAME': p.name,
-    'VILLAGE NAME': p.stats?.villageName ?? p.stats?.city ?? '',
-    'MOBILE NO': p.stats?.mobileNo ?? '',
-    Role: formatPlayerRoles(p),
-    Age: p.stats?.age ?? '',
-    'Base Price': p.basePrice,
-    Status: p.status.toUpperCase(),
-    'Sold To': p.soldToTeamId ? (teamMap.get(p.soldToTeamId)?.name ?? '') : '',
-    'Sold Price': p.soldPrice ?? '',
-  }));
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(allPlayerRows), 'All Players');
+  const allPlayerRows = players.map((p) => {
+    const soldTeam = p.soldToTeamId ? teamMap.get(p.soldToTeamId) : undefined;
+    return {
+      'SR NO': p.stats?.srNo ?? '',
+      'FORM NO': p.stats?.formNo ?? '',
+      'PLAYER NAME': p.name,
+      CATEGORY: p.categorySet,
+      AGE: p.stats?.age ?? '',
+      'MOBILE NO': p.stats?.mobileNo ? String(p.stats.mobileNo) : '',
+      'VILLAGE NAME': p.stats?.villageName ?? p.stats?.city ?? '',
+      ROLE: formatPlayerRoles(p),
+      'BASE PRICE': p.basePrice,
+      STATUS: p.status.toUpperCase(),
+      TEAM: soldTeam?.name ?? '',
+      'T-SHIRT COLOUR': soldTeam?.tshirtColor ?? '',
+      'PTS (PURCHASE)': p.soldPrice ?? '',
+    };
+  });
+  const allWs = XLSX.utils.json_to_sheet(allPlayerRows);
+  allWs['!cols'] = [
+    { wch: 8 },
+    { wch: 10 },
+    { wch: 26 },
+    { wch: 12 },
+    { wch: 7 },
+    { wch: 15 },
+    { wch: 16 },
+    { wch: 24 },
+    { wch: 12 },
+    { wch: 10 },
+    { wch: 22 },
+    { wch: 18 },
+    { wch: 16 },
+  ];
+  XLSX.utils.book_append_sheet(wb, allWs, 'All Players');
 
   return wb;
 }
@@ -384,6 +472,7 @@ export function buildSingleTeamWorkbook(
       Tournament: auction.name,
       Team: team.name,
       Code: team.shortCode,
+      'T-Shirt Colour': team.tshirtColor?.trim() || '-',
       Owner: team.ownerName || '-',
       'Initial Purse': team.initialPurse,
       'Total Spent': spent,
@@ -393,25 +482,8 @@ export function buildSingleTeamWorkbook(
   ];
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summaryRows), 'Team Summary');
 
-  const squadRows = squad.map((p, idx) => ({
-    '#': idx + 1,
-    'FORM NO': p.stats?.formNo ?? '',
-    Player: p.name,
-    'VILLAGE NAME': p.stats?.villageName ?? p.stats?.city ?? '',
-    'MOBILE NO': p.stats?.mobileNo ?? '',
-    Role: formatPlayerRoles(p),
-    Age: p.stats?.age ?? '',
-    Group: p.categorySet,
-    'Base Price': p.basePrice,
-    'Sold Price': p.soldPrice ?? 0,
-  }));
-  XLSX.utils.book_append_sheet(
-    wb,
-    XLSX.utils.json_to_sheet(
-      squadRows.length > 0 ? squadRows : [{ Info: 'No players bought yet' }]
-    ),
-    'Squad Players'
-  );
+  const squadWs = buildSquadWorksheet([team], players);
+  XLSX.utils.book_append_sheet(wb, squadWs, 'Squad Players');
 
   return wb;
 }

@@ -116,4 +116,81 @@ describe('excelUtils', () => {
     expect(res.validPlayers[2].stats.secondaryRoles).toEqual(['Batsman']);
     expect(res.errors).toHaveLength(1);
   });
+
+  it('exports team heading with T-Shirt Colour, full player details, PTS (PURCHASE), and excludes photos', () => {
+    const demo = createDemoBundle();
+    demo.teams[0].tshirtColor = 'Royal Blue';
+    demo.players[0] = {
+      ...demo.players[0],
+      status: 'sold',
+      soldToTeamId: demo.teams[0].id,
+      soldPrice: 250000,
+      photoUrl: 'https://example.com/secret-photo.jpg',
+      stats: {
+        ...demo.players[0].stats,
+        srNo: 1,
+        formNo: 29,
+        age: 26,
+        mobileNo: '9876543210',
+        villageName: 'MORIYA',
+      },
+    };
+
+    const exportWb = buildAuctionExportWorkbook(demo.auction, demo.teams, demo.players);
+    const squadAoa = XLSX.utils.sheet_to_json<unknown[]>(exportWb.Sheets['Team Squads'], {
+      header: 1,
+    });
+    expect(String(squadAoa[0][0])).toContain(demo.teams[0].name);
+    expect(String(squadAoa[0][0])).toContain('T-Shirt Colour: Royal Blue');
+    expect(squadAoa[1]).toEqual([
+      '#',
+      'FORM NO',
+      'PLAYER NAME',
+      'CATEGORY',
+      'AGE',
+      'MOBILE NO',
+      'VILLAGE NAME',
+      'ROLE',
+      'PTS (PURCHASE)',
+    ]);
+    expect(squadAoa[2]).toEqual([
+      1,
+      29,
+      demo.players[0].name,
+      demo.players[0].categorySet,
+      26,
+      '9876543210',
+      'MORIYA',
+      demo.players[0].role,
+      250000,
+    ]);
+
+    const allRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(exportWb.Sheets['All Players']);
+    expect(allRows).toHaveLength(demo.players.length);
+    expect(allRows[0]).toMatchObject({
+      'SR NO': 1,
+      'FORM NO': 29,
+      'PLAYER NAME': demo.players[0].name,
+      CATEGORY: demo.players[0].categorySet,
+      AGE: 26,
+      'MOBILE NO': '9876543210',
+      TEAM: demo.teams[0].name,
+      'T-SHIRT COLOUR': 'Royal Blue',
+      'PTS (PURCHASE)': 250000,
+    });
+
+    // Ensure no photo URL or photo column exists in any exported sheet
+    for (const sheetName of exportWb.SheetNames) {
+      const sheetJson = JSON.stringify(XLSX.utils.sheet_to_json(exportWb.Sheets[sheetName]));
+      expect(sheetJson).not.toContain('secret-photo.jpg');
+      expect(sheetJson.toLowerCase()).not.toContain('photo');
+    }
+
+    const singleWb = buildSingleTeamWorkbook(demo.auction, demo.teams[0], demo.players);
+    const singleAoa = XLSX.utils.sheet_to_json<unknown[]>(singleWb.Sheets['Squad Players'], {
+      header: 1,
+    });
+    expect(String(singleAoa[0][0])).toContain('T-Shirt Colour: Royal Blue');
+    expect(singleAoa[2][8]).toBe(250000);
+  });
 });

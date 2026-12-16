@@ -437,7 +437,7 @@ export const auctionService = {
           .eq('auction_id', auctionId),
       ];
       if (settings.walletMode === 'category' && teams.length > 0) {
-        ops.push(sb.from('teams').upsert(teams.map(toTeamRow)));
+        await upsertTeamsWithCompat(sb, teams, 'update category settings');
       }
       if (changedPlayers.length > 0) {
         ops.push(sb.from('players').upsert(changedPlayers.map(toPlayerRow)));
@@ -563,7 +563,7 @@ export const auctionService = {
           .eq('auction_id', auctionId),
       ];
       if (updatedTeams.length > 0) {
-        ops.push(sb.from('teams').upsert(updatedTeams.map(toTeamRow)));
+        await upsertTeamsWithCompat(sb, updatedTeams, 'advance category');
       }
       if (extraTx.length > 0) {
         ops.push(sb.from('wallet_transactions').insert(extraTx.map(toWalletTxRow)));
@@ -595,10 +595,13 @@ export const auctionService = {
       ? Object.values(initCatWallets).reduce((s, w) => s + w.initial, 0)
       : 0;
 
+    const normalizedTshirt = teamInput.tshirtColor?.trim() || undefined;
     const team: Team = existing
       ? {
           ...existing,
           ...teamInput,
+          tshirtColor:
+            teamInput.tshirtColor !== undefined ? normalizedTshirt : existing.tshirtColor,
           remainingPurse: teamInput.remainingPurse ?? existing.remainingPurse,
         }
       : {
@@ -607,6 +610,7 @@ export const auctionService = {
           name: teamInput.name.trim(),
           shortCode: teamInput.shortCode.trim().toUpperCase().slice(0, 4),
           colorHex: teamInput.colorHex || '#10b981',
+          tshirtColor: normalizedTshirt,
           logoUrl: teamInput.logoUrl ?? null,
           ownerName: teamInput.ownerName.trim(),
           initialPurse: isCatMode && catTotal > 0 ? catTotal : teamInput.initialPurse,
@@ -624,7 +628,7 @@ export const auctionService = {
     const updated: AuctionBundle = { ...bundle, teams };
     if (isSupabaseConfigured) {
       const sb = getSupabaseClient()!;
-      await runSupabaseOps([sb.from('teams').upsert(toTeamRow(team))], 'save team');
+      await upsertTeamsWithCompat(sb, [team], 'save team');
       broadcastToSupabaseChannel(auctionId, updated);
     } else {
       writeLocalBundle(updated);
@@ -2012,13 +2016,14 @@ function toAuctionRow(a: Auction) {
   };
 }
 
-function toTeamRow(t: Team) {
+function toTeamRow(t: Team, includeTshirtColor = true) {
   return {
     id: t.id,
     auction_id: t.auctionId,
     name: t.name,
     short_code: t.shortCode,
     color_hex: t.colorHex,
+    ...(includeTshirtColor ? { tshirt_color: t.tshirtColor ?? '' } : {}),
     logo_url: t.logoUrl,
     owner_name: t.ownerName,
     initial_purse: t.initialPurse,
@@ -2026,6 +2031,31 @@ function toTeamRow(t: Team) {
     category_wallets: t.categoryWallets ?? {},
     share_token: t.shareToken,
   };
+}
+
+async function upsertTeamsWithCompat(
+  sb: NonNullable<ReturnType<typeof getSupabaseClient>>,
+  teams: Team[],
+  label: string
+): Promise<void> {
+  if (teams.length === 0) return;
+  const firstRes = await sb.from('teams').upsert(teams.map((t) => toTeamRow(t, true)));
+  if (!firstRes.error) return;
+  const msg = firstRes.error.message || '';
+  if (msg.includes('tshirt_color')) {
+    const hasTshirtValue = teams.some((t) => Boolean(t.tshirtColor?.trim()));
+    if (!hasTshirtValue) {
+      await runSupabaseOps(
+        [sb.from('teams').upsert(teams.map((t) => toTeamRow(t, false)))],
+        label
+      );
+      return;
+    }
+    throw new Error(
+      'Run "alter table public.teams add column if not exists tshirt_color text not null default \'\';" in Supabase SQL Editor to save Team T-Shirt Colour.'
+    );
+  }
+  throw new Error(`Failed to ${label}: ${msg}`);
 }
 
 function toPlayerRow(p: Player) {
@@ -2163,6 +2193,7 @@ async function fetchBundleFromSupabase(
       name: r.name,
       shortCode: r.short_code,
       colorHex: r.color_hex,
+      tshirtColor: r.tshirt_color ? String(r.tshirt_color) : undefined,
       logoUrl: r.logo_url,
       ownerName: r.owner_name,
       initialPurse: r.initial_purse,
@@ -2242,9 +2273,6 @@ async function saveBundleToSupabase(bundle: AuctionBundle): Promise<void> {
     }),
   ];
 
-  if (bundle.teams.length > 0) {
-    ops.push(sb.from('teams').upsert(bundle.teams.map(toTeamRow)));
-  }
   if (bundle.players.length > 0) {
     ops.push(sb.from('players').upsert(bundle.players.map(toPlayerRow)));
   }
@@ -2258,4 +2286,7 @@ async function saveBundleToSupabase(bundle: AuctionBundle): Promise<void> {
   }
 
   await runSupabaseOps(ops, 'save bundle');
+  if (bundle.teams.length > 0) {
+    await upsertTeamsWithCompat(sb, bundle.teams, 'save teams');
+  }
 }

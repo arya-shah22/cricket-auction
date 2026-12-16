@@ -61,6 +61,7 @@ export interface Team {
   name: string;
   shortCode: string;
   colorHex: string;
+  tshirtColor?: string;
   logoUrl: string | null;
   ownerName: string;
   initialPurse: number;
