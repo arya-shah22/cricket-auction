@@ -136,5 +136,34 @@ export function useAuctionBundle(
     return unsub;
   }, [auctionId, reload, stableOptions, cacheThrottled]);
 
+  const brandingName = bundle?.auction.name;
+  const brandingLogoUrl = bundle?.auction.logoUrl;
+
+  useEffect(() => {
+    if (typeof document === 'undefined' || !brandingName) return;
+    const prevTitle = document.title;
+    document.title = `${brandingName} — CricBid Pro`;
+
+    const iconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    const appleLink = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
+    const ogImgMeta = document.querySelector<HTMLMetaElement>('meta[property="og:image"]');
+    const prevIcon = iconLink?.getAttribute('href') ?? '/og-default.jpg';
+    const prevApple = appleLink?.getAttribute('href') ?? '/og-default.jpg';
+    const prevOgImg = ogImgMeta?.getAttribute('content') ?? '/og-default.jpg';
+
+    if (brandingLogoUrl) {
+      iconLink?.setAttribute('href', brandingLogoUrl);
+      appleLink?.setAttribute('href', brandingLogoUrl);
+      ogImgMeta?.setAttribute('content', brandingLogoUrl);
+    }
+
+    return () => {
+      document.title = prevTitle;
+      iconLink?.setAttribute('href', prevIcon);
+      appleLink?.setAttribute('href', prevApple);
+      ogImgMeta?.setAttribute('content', prevOgImg);
+    };
+  }, [brandingName, brandingLogoUrl]);
+
   return { bundle, setBundle, loading, error, reload };
 }

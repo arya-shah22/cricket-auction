@@ -32,7 +32,7 @@ export interface ResolvedOgMetadata {
 
 const DEFAULT_TITLE = 'CricBid Pro — Live Cricket Auction';
 const DEFAULT_DESCRIPTION =
-  'Official live cricket player auction — follow real-time bidding, team purses, and squad updates.';
+  'Watch the live cricket player auction — follow real-time bidding, team purses, and squad updates.';
 
 export function escapeHtml(value: string): string {
   return value
@@ -68,11 +68,27 @@ function inferImageType(url: string): 'image/jpeg' | 'image/png' | undefined {
   return undefined;
 }
 
+function computeLogoVersionToken(logoUrl: string): string {
+  const clean = logoUrl.split('?')[0];
+  const filePart = clean.split('/').pop() ?? '';
+  const numericPrefix = filePart.match(/^\d{6,}/)?.[0];
+  if (numericPrefix) return numericPrefix;
+  let hash = 0;
+  for (let i = 0; i < clean.length; i++) {
+    hash = (hash * 31 + clean.charCodeAt(i)) >>> 0;
+  }
+  return String(hash);
+}
+
 /**
- * Resolves a WhatsApp-friendly absolute HTTPS image URL for og:image,
- * dropping data: URIs or .svg images to the lightweight JPEG fallback.
+ * Resolves a WhatsApp-friendly same-origin og:image URL so Meta/WhatsApp scrapers
+ * avoid Supabase's `x-robots-tag: none`, `cache-control: private`, and bot cookies.
  */
-export function resolveShareImageUrl(rawLogoUrl: string | null | undefined, origin: string): string {
+export function resolveShareImageUrl(
+  rawLogoUrl: string | null | undefined,
+  origin: string,
+  auctionId?: string
+): string {
   const fallback = `${origin}/og-default.jpg`;
   const trimmed = rawLogoUrl?.trim();
   if (!trimmed) return fallback;
@@ -80,6 +96,11 @@ export function resolveShareImageUrl(rawLogoUrl: string | null | undefined, orig
   const lower = trimmed.toLowerCase();
   if (lower.startsWith('data:') || lower.includes('.svg')) {
     return fallback;
+  }
+
+  if ((lower.startsWith('https://') || lower.startsWith('http://')) && auctionId?.trim()) {
+    const version = computeLogoVersionToken(trimmed);
+    return `${origin}/api/og-image?id=${encodeURIComponent(auctionId.trim())}&v=${version}`;
   }
 
   if (lower.startsWith('https://')) {
@@ -97,9 +118,14 @@ export function resolveShareImageUrl(rawLogoUrl: string | null | undefined, orig
   return fallback;
 }
 
-function formatScheduledLabel(iso: string | null | undefined): string {
+export function formatScheduledLabel(iso: string | null | undefined): string {
   if (!iso) return '';
-  const date = new Date(iso);
+  const trimmed = iso.trim();
+  if (!trimmed) return '';
+  // HTML <input type="datetime-local"> values lack timezone offsets; default them to IST (+05:30).
+  const normalized =
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(trimmed) ? `${trimmed}+05:30` : trimmed;
+  const date = new Date(normalized);
   if (Number.isNaN(date.getTime())) return '';
   try {
     return new Intl.DateTimeFormat('en-IN', {
@@ -165,24 +191,20 @@ export function buildOgMetadata(params: {
   if (when) {
     descParts.push(when);
   }
-  if (auction.main_sponsors?.trim()) {
-    const sponsors = auction.main_sponsors
-      .split(/\r?\n|\|/)
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .slice(0, 3)
-      .join(' • ');
-    if (sponsors) descParts.push(`Sponsors: ${sponsors}`);
-  }
+  descParts.push('Watch the live cricket auction & player bids!');
 
-  const description = descParts.length > 0 ? descParts.join(' • ') : DEFAULT_DESCRIPTION;
-  const imageUrl = resolveShareImageUrl(auction.logo_url, origin);
+  const description = descParts.join(' • ');
+  const imageUrl = resolveShareImageUrl(auction.logo_url, origin, auction.id);
+  const imageType =
+    imageUrl.includes('/api/og-image')
+      ? inferImageType(auction.logo_url ?? '') ?? 'image/jpeg'
+      : inferImageType(imageUrl);
 
   return {
     title,
     description,
     imageUrl,
-    imageType: inferImageType(imageUrl),
+    imageType,
     canonicalUrl,
     redirectPath,
   };
@@ -213,15 +235,18 @@ export function buildOgHtml(meta: ResolvedOgMetadata): string {
     <meta property="og:description" content="${safeDesc}" />
     <meta property="og:image" content="${safeImage}" />
     <meta property="og:image:secure_url" content="${safeImage}" />${typeMeta}
+    <meta property="og:image:alt" content="${safeTitle}" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="${safeTitle}" />
     <meta name="twitter:description" content="${safeDesc}" />
     <meta name="twitter:image" content="${safeImage}" />
-    <meta http-equiv="refresh" content="0;url=${safeRedirect}" />
   </head>
   <body>
-    <p>Redirecting to <a href="${safeRedirect}">${safeTitle}</a>...</p>
-    <script>window.location.replace(${JSON.stringify(meta.redirectPath)});</script>
+    <main>
+      <h1>${safeTitle}</h1>
+      <p>${safeDesc}</p>
+      <p><a href="${safeRedirect}">Open ${safeTitle}</a></p>
+    </main>
   </body>
 </html>`;
 }
