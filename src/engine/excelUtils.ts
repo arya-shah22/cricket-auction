@@ -314,6 +314,11 @@ const SQUAD_SHEET_HEADERS = [
   'PTS (PURCHASE)',
 ];
 
+function formatExportCategory(categorySet: string): string {
+  const cleaned = categorySet.replace(/\s*\(Accelerated\)\s*/gi, '').trim();
+  return cleaned || categorySet;
+}
+
 function buildSquadWorksheet(teams: Team[], players: Player[]): XLSX.WorkSheet {
   const aoa: unknown[][] = [];
   const merges: XLSX.Range[] = [];
@@ -338,7 +343,7 @@ function buildSquadWorksheet(teams: Team[], players: Player[]): XLSX.WorkSheet {
           idx + 1,
           p.stats?.formNo ?? '',
           p.name,
-          p.categorySet,
+          formatExportCategory(p.categorySet),
           p.stats?.age ?? '',
           p.stats?.mobileNo ? String(p.stats.mobileNo) : '',
           p.stats?.villageName ?? p.stats?.city ?? '',
@@ -388,7 +393,7 @@ export function buildAuctionExportWorkbook(
       'SR NO': p.stats?.srNo ?? '',
       'FORM NO': p.stats?.formNo ?? '',
       'PLAYER NAME': p.name,
-      CATEGORY: p.categorySet,
+      CATEGORY: formatExportCategory(p.categorySet),
       AGE: p.stats?.age ?? '',
       'MOBILE NO': p.stats?.mobileNo ? String(p.stats.mobileNo) : '',
       'VILLAGE NAME': p.stats?.villageName ?? p.stats?.city ?? '',

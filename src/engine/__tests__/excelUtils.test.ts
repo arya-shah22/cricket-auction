@@ -193,4 +193,44 @@ describe('excelUtils', () => {
     expect(String(singleAoa[0][0])).toContain('T-Shirt Colour: Royal Blue');
     expect(singleAoa[2][8]).toBe(250000);
   });
+
+  it('strips (Accelerated) suffix from CATEGORY in Excel exports so only base groups A, B, C appear', () => {
+    const demo = createDemoBundle();
+    demo.players[0] = {
+      ...demo.players[0],
+      categorySet: 'A (Accelerated)',
+      status: 'sold',
+      soldToTeamId: demo.teams[0].id,
+      soldPrice: 500,
+    };
+    demo.players[1] = {
+      ...demo.players[1],
+      categorySet: 'B (Accelerated)',
+      status: 'unsold',
+      soldToTeamId: null,
+      soldPrice: null,
+    };
+    demo.players[2] = {
+      ...demo.players[2],
+      categorySet: 'C (Accelerated)',
+      status: 'pending',
+    };
+
+    const exportWb = buildAuctionExportWorkbook(demo.auction, demo.teams, demo.players);
+    const squadAoa = XLSX.utils.sheet_to_json<unknown[]>(exportWb.Sheets['Team Squads'], {
+      header: 1,
+    });
+    expect(squadAoa[2][3]).toBe('A');
+
+    const allRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(exportWb.Sheets['All Players']);
+    expect(allRows[0].CATEGORY).toBe('A');
+    expect(allRows[1].CATEGORY).toBe('B');
+    expect(allRows[2].CATEGORY).toBe('C');
+
+    const singleWb = buildSingleTeamWorkbook(demo.auction, demo.teams[0], demo.players);
+    const singleAoa = XLSX.utils.sheet_to_json<unknown[]>(singleWb.Sheets['Squad Players'], {
+      header: 1,
+    });
+    expect(singleAoa[2][3]).toBe('A');
+  });
 });
