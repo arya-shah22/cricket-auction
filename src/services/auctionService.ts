@@ -1937,7 +1937,9 @@ export const auctionService = {
   },
 
   async uploadMedia(file: File, folder: string): Promise<string> {
-    const processed = await compressImageForUpload(file);
+    const processed = await compressImageForUpload(file, {
+      shareSafeFormat: folder === 'logos',
+    });
 
     if (isSupabaseConfigured) {
       const sb = getSupabaseClient()!;

@@ -6,6 +6,7 @@ import { BroadcastTransition } from '../components/BroadcastTransition';
 import { CountdownBadge } from '../components/CountdownBadge';
 import { PlayerPortrait } from '../components/PlayerPortrait';
 import { RoleBadge } from '../components/RoleBadge';
+import { ShareLinkButton } from '../components/ShareLinkButton';
 import { SoundToggleButton } from '../components/SoundToggleButton';
 import { parseSponsorList } from '../components/SponsorsEditor';
 import { UpcomingAuctionPromo } from '../components/UpcomingAuctionPromo';
@@ -119,7 +120,13 @@ export function ScreenPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3">
+          <ShareLinkButton
+            auctionName={auction.name}
+            tagline={auction.tagline}
+            linkLabel="Live Big Screen"
+            pathOrUrl={`/screen/${auction.id}`}
+          />
           <SoundToggleButton enabled={soundEnabled} onToggle={setSoundEnabled} />
           {currentPlayer && (
             <span className="px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-bold bg-amber-500/15 text-amber-300 border border-amber-500/35">

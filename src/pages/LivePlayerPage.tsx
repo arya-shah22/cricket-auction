@@ -7,6 +7,7 @@ import { BroadcastTransition } from '../components/BroadcastTransition';
 import { CountdownBadge } from '../components/CountdownBadge';
 import { PlayerPortrait } from '../components/PlayerPortrait';
 import { RoleBadge } from '../components/RoleBadge';
+import { ShareLinkButton } from '../components/ShareLinkButton';
 import { SoundToggleButton } from '../components/SoundToggleButton';
 import { UpcomingAuctionPromo } from '../components/UpcomingAuctionPromo';
 import { formatCurrency } from '../engine/auctionMath';
@@ -106,7 +107,13 @@ export function LivePlayerPage() {
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <ShareLinkButton
+              auctionName={auction.name}
+              tagline={auction.tagline}
+              linkLabel="Live Player Bids"
+              pathOrUrl={`/live/${auction.id}`}
+            />
             <SoundToggleButton enabled={soundEnabled} onToggle={setSoundEnabled} />
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold uppercase whitespace-nowrap bg-red-600/20 text-red-300 border border-red-500/40">
               <span className="h-1.5 w-1.5 rounded-full bg-red-400 animate-pulse" />

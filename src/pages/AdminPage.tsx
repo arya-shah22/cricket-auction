@@ -35,6 +35,7 @@ import { PlayerPortrait } from '../components/PlayerPortrait';
 import { PlayerPreviewModal } from '../components/PlayerPreviewModal';
 import { RoleBadge } from '../components/RoleBadge';
 import { RoleMultiSelect } from '../components/RoleMultiSelect';
+import { ShareLinkButton } from '../components/ShareLinkButton';
 import { SponsorsEditor } from '../components/SponsorsEditor';
 import {
   PRESET_BID_JUMPS,
@@ -2772,44 +2773,71 @@ export function AdminPage() {
             <div className="broadcast-panel rounded-2xl p-5 space-y-4">
               <h3 className="font-bold text-white">Shareable Live Links</h3>
               <div className="space-y-2.5 text-xs">
-                <div className="flex items-center justify-between rounded-xl bg-[#070a10] border border-white/10 p-3">
-                  <div>
+                <div className="flex items-center justify-between gap-2 rounded-xl bg-[#070a10] border border-white/10 p-3">
+                  <div className="min-w-0">
                     <div className="font-bold text-white">Big Screen / Screen-Share</div>
-                    <div className="text-slate-400">/screen/{auction.id}</div>
+                    <div className="text-slate-400 truncate">/screen/{auction.id}</div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => copyLink('screen', `/screen/${auction.id}`)}
-                    className="px-3 py-1.5 rounded-lg bg-red-600 text-white font-bold cursor-pointer"
-                  >
-                    Copy
-                  </button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <ShareLinkButton
+                      auctionName={auction.name}
+                      tagline={auction.tagline}
+                      linkLabel="Live Big Screen"
+                      pathOrUrl={`/screen/${auction.id}`}
+                      variant="button"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => copyLink('screen', `/screen/${auction.id}`)}
+                      className="px-3 py-1.5 rounded-lg bg-red-600 text-white font-bold cursor-pointer"
+                    >
+                      Copy
+                    </button>
+                  </div>
                 </div>
-                <div className="flex items-center justify-between rounded-xl bg-[#070a10] border border-white/10 p-3">
-                  <div>
+                <div className="flex items-center justify-between gap-2 rounded-xl bg-[#070a10] border border-white/10 p-3">
+                  <div className="min-w-0">
                     <div className="font-bold text-white">Team Player Live Bids Link</div>
-                    <div className="text-slate-400">/live/{auction.id}</div>
+                    <div className="text-slate-400 truncate">/live/{auction.id}</div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => copyLink('live', `/live/${auction.id}`)}
-                    className="px-3 py-1.5 rounded-lg bg-white/10 text-white font-bold cursor-pointer"
-                  >
-                    Copy
-                  </button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <ShareLinkButton
+                      auctionName={auction.name}
+                      tagline={auction.tagline}
+                      linkLabel="Live Player Bids"
+                      pathOrUrl={`/live/${auction.id}`}
+                      variant="button"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => copyLink('live', `/live/${auction.id}`)}
+                      className="px-3 py-1.5 rounded-lg bg-white/10 text-white font-bold cursor-pointer"
+                    >
+                      Copy
+                    </button>
+                  </div>
                 </div>
-                <div className="flex items-center justify-between rounded-xl bg-[#070a10] border border-white/10 p-3">
-                  <div>
+                <div className="flex items-center justify-between gap-2 rounded-xl bg-[#070a10] border border-white/10 p-3">
+                  <div className="min-w-0">
                     <div className="font-bold text-white">Public Spectator View</div>
-                    <div className="text-slate-400">/watch/{auction.id}</div>
+                    <div className="text-slate-400 truncate">/watch/{auction.id}</div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => copyLink('watch', `/watch/${auction.id}`)}
-                    className="px-3 py-1.5 rounded-lg bg-white/10 text-white font-bold cursor-pointer"
-                  >
-                    Copy
-                  </button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <ShareLinkButton
+                      auctionName={auction.name}
+                      tagline={auction.tagline}
+                      linkLabel="Squads & Tracker"
+                      pathOrUrl={`/watch/${auction.id}`}
+                      variant="button"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => copyLink('watch', `/watch/${auction.id}`)}
+                      className="px-3 py-1.5 rounded-lg bg-white/10 text-white font-bold cursor-pointer"
+                    >
+                      Copy
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>

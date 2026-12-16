@@ -15,6 +15,7 @@ import {
 import type { Auction, Player, Team } from '../engine/types';
 import { formatScheduledAt, getInitials } from '../engine/auctionMath';
 import { type PromoAudioMode, usePromoAudio } from '../utils/promoAudio';
+import { ShareLinkButton } from './ShareLinkButton';
 import { SoundToggleButton } from './SoundToggleButton';
 import { parseSponsorList } from './SponsorsEditor';
 
@@ -358,13 +359,13 @@ export function UpcomingAuctionPromo({
             <div className="text-xs sm:text-sm font-black uppercase tracking-wider text-white truncate">
               {auction.name}
             </div>
-            <div className="text-[10px] sm:text-xs text-amber-300/90 font-semibold uppercase tracking-widest truncate">
+            <div className="hidden sm:block text-xs text-amber-300/90 font-semibold uppercase tracking-widest truncate">
               {isBreak ? `${breakLabel} • Resuming Shortly` : 'Official Auction Broadcast'}
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+        <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-3 shrink-0">
           {soundEnabled && audioState === 'playing' && (
             <div
               className="hidden sm:flex items-end gap-0.5 h-5 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30"
@@ -384,6 +385,12 @@ export function UpcomingAuctionPromo({
               ))}
             </div>
           )}
+          <ShareLinkButton
+            auctionName={auction.name}
+            tagline={auction.tagline}
+            linkLabel={variant === 'mobile' ? 'Live Player Bids' : 'Live Big Screen'}
+            pathOrUrl={variant === 'mobile' ? `/live/${auction.id}` : `/screen/${auction.id}`}
+          />
           <SoundToggleButton
             enabled={soundEnabled}
             onToggle={(next) => {
