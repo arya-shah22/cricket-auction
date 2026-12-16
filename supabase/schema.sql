@@ -84,17 +84,28 @@ create table if not exists public.wallet_transactions (
   created_at timestamptz not null default now()
 );
 
+-- Isolated Live Stream Director state (never interferes with auction bidding/state)
+create table if not exists public.stream_state (
+  auction_id text primary key references public.auctions(id) on delete cascade,
+  view_mode text not null default 'screen' check (view_mode in ('live', 'screen', 'break', 'ended')),
+  camera_live boolean not null default false,
+  mic_enabled boolean not null default true,
+  break_message text not null default 'Dinner Break — Live Stream Resumes Shortly',
+  updated_at timestamptz not null default now()
+);
+
 create index if not exists idx_teams_auction on public.teams(auction_id);
 create index if not exists idx_players_auction_status on public.players(auction_id, status, sort_order);
 create index if not exists idx_bids_log_auction_player on public.bids_log(auction_id, player_id, created_at desc);
 create index if not exists idx_wallet_tx_auction_team on public.wallet_transactions(auction_id, team_id, created_at desc);
 
--- Enable Realtime for live sync across /admin, /screen, /watch, and /live
+-- Enable Realtime for live sync across /admin, /screen, /watch, /live, and /stream
 alter publication supabase_realtime add table public.auctions;
 alter publication supabase_realtime add table public.teams;
 alter publication supabase_realtime add table public.players;
 alter publication supabase_realtime add table public.auction_state;
 alter publication supabase_realtime add table public.bids_log;
+alter publication supabase_realtime add table public.stream_state;
 
 -- Row Level Security (RLS)
 alter table public.auctions enable row level security;
@@ -103,14 +114,16 @@ alter table public.players enable row level security;
 alter table public.auction_state enable row level security;
 alter table public.bids_log enable row level security;
 alter table public.wallet_transactions enable row level security;
+alter table public.stream_state enable row level security;
 
--- Public read access for live broadcast, team owner, and player views
+-- Public read access for live broadcast, team owner, player, and stream views
 create policy "Public read auctions" on public.auctions for select using (true);
 create policy "Public read teams" on public.teams for select using (true);
 create policy "Public read players" on public.players for select using (true);
 create policy "Public read auction_state" on public.auction_state for select using (true);
 create policy "Public read bids_log" on public.bids_log for select using (true);
 create policy "Public read wallet_transactions" on public.wallet_transactions for select using (true);
+create policy "Public read stream_state" on public.stream_state for select using (true);
 
 -- Note: For production hardening, replace permissive write policies below
 -- with Supabase Auth UID checks or Edge Function / RPC PIN verification.
@@ -120,6 +133,7 @@ create policy "Allow organizer writes players" on public.players for all using (
 create policy "Allow organizer writes auction_state" on public.auction_state for all using (true) with check (true);
 create policy "Allow organizer writes bids_log" on public.bids_log for all using (true) with check (true);
 create policy "Allow organizer writes wallet_transactions" on public.wallet_transactions for all using (true) with check (true);
+create policy "Allow organizer writes stream_state" on public.stream_state for all using (true) with check (true);
 
 -- Storage bucket for tournament logos, team logos, and player photos
 insert into storage.buckets (id, name, public)

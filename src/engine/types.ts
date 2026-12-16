@@ -153,3 +153,14 @@ export interface AuctionBundle {
   bidsLog: BidLog[];
   walletTransactions: WalletTransaction[];
 }
+
+export type StreamViewMode = 'live' | 'screen' | 'break' | 'ended';
+
+export interface StreamState {
+  auctionId: string;
+  viewMode: StreamViewMode;
+  cameraLive: boolean;
+  micEnabled: boolean;
+  breakMessage: string;
+  updatedAt: string;
+}

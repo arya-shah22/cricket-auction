@@ -8,6 +8,13 @@ import { ScreenPage } from './pages/ScreenPage';
 const HomePage = lazy(() => import('./pages/HomePage').then((m) => ({ default: m.HomePage })));
 const AdminPage = lazy(() => import('./pages/AdminPage').then((m) => ({ default: m.AdminPage })));
 const WatchPage = lazy(() => import('./pages/WatchPage').then((m) => ({ default: m.WatchPage })));
+const LiveStreamPage = lazy(() => import('./pages/LiveStreamPage').then((m) => ({ default: m.LiveStreamPage })));
+const StreamDirectorPage = lazy(() =>
+  import('./pages/StreamDirectorPage').then((m) => ({ default: m.StreamDirectorPage }))
+);
+const StreamCameraPage = lazy(() =>
+  import('./pages/StreamCameraPage').then((m) => ({ default: m.StreamCameraPage }))
+);
 
 function RouteFallback() {
   return (
@@ -32,6 +39,9 @@ export default function App() {
                 <Route path="/screen/:auctionId" element={<ScreenPage />} />
                 <Route path="/watch/:auctionId" element={<WatchPage />} />
                 <Route path="/live/:auctionId" element={<LivePlayerPage />} />
+                <Route path="/stream/:auctionId" element={<LiveStreamPage />} />
+                <Route path="/stream-admin/:auctionId" element={<StreamDirectorPage />} />
+                <Route path="/stream-cam/:auctionId" element={<StreamCameraPage />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
             </Suspense>

@@ -18,6 +18,7 @@ import { type PromoAudioMode, usePromoAudio } from '../utils/promoAudio';
 import { ShareLinkButton } from './ShareLinkButton';
 import { SoundToggleButton } from './SoundToggleButton';
 import { parseSponsorList } from './SponsorsEditor';
+import { ViewerCountBadge } from './ViewerCountBadge';
 
 interface UpcomingAuctionPromoProps {
   auction: Auction;
@@ -28,6 +29,7 @@ interface UpcomingAuctionPromoProps {
   variant?: 'screen' | 'mobile';
   mode?: PromoAudioMode;
   breakMessage?: string | null;
+  viewerCount?: number;
 }
 
 type SceneId = 'intro' | 'sponsors' | 'teams-carousel' | 'teams-grid' | 'stakes' | 'finale';
@@ -172,6 +174,7 @@ export function UpcomingAuctionPromo({
   variant = 'screen',
   mode = 'upcoming',
   breakMessage,
+  viewerCount,
 }: UpcomingAuctionPromoProps) {
   const sponsors = useMemo(() => parseSponsorList(auction.mainSponsors), [auction.mainSponsors]);
   const scheduledDisplay = useMemo(
@@ -403,6 +406,7 @@ export function UpcomingAuctionPromo({
               if (next) unlockAndPlay();
             }}
           />
+          {viewerCount !== undefined && <ViewerCountBadge count={viewerCount} tone="highlight" />}
           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-extrabold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-500/40 whitespace-nowrap">
             {isBreak ? (
               <Coffee className="w-3.5 h-3.5" />

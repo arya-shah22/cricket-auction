@@ -2,3 +2,4 @@ node_modules
 dist
 .env
 .local_auctions.json
+.local_stream_states.json

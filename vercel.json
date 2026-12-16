@@ -50,6 +50,17 @@
       "destination": "/api/og?route=watch&id=:id"
     },
     {
+      "source": "/stream/:id",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*([Ww]hats[Aa]pp|facebookexternalhit|[Ff]acebot|[Mm]eta-[Ee]xternal[Aa]gent|[Tt]witterbot|[Tt]elegram[Bb]ot|[Ss]lackbot|[Ll]inked[Ii]n[Bb]ot|[Dd]iscordbot|vkShare|[Pp]interest|[Ss]kype[Uu]ri[Pp]review).*"
+        }
+      ],
+      "destination": "/api/og?route=stream&id=:id"
+    },
+    {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }

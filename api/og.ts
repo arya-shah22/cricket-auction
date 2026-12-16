@@ -9,7 +9,7 @@ interface VercelResponseLike {
   send(body: string): void;
 }
 
-export type OgRouteKind = 'home' | 'screen' | 'live' | 'watch';
+export type OgRouteKind = 'home' | 'screen' | 'live' | 'watch' | 'stream';
 
 export interface SupabaseAuctionMetaRow {
   id: string;
@@ -214,7 +214,12 @@ export function formatScheduledLabel(iso: string | null | undefined): string {
 }
 
 export function normalizeOgRoute(rawRoute: string): OgRouteKind {
-  if (rawRoute === 'screen' || rawRoute === 'live' || rawRoute === 'watch') {
+  if (
+    rawRoute === 'screen' ||
+    rawRoute === 'live' ||
+    rawRoute === 'watch' ||
+    rawRoute === 'stream'
+  ) {
     return rawRoute;
   }
   return 'home';
@@ -255,7 +260,9 @@ export function buildOgMetadata(params: {
         ? 'Live Player Bids'
         : route === 'watch'
           ? 'Team Squads & Tracker'
-          : 'Live Cricket Auction';
+          : route === 'stream'
+            ? 'Live Video Stream'
+            : 'Live Cricket Auction';
 
   const title = `${auction.name} — ${routeSuffix}`;
 
