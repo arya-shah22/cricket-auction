@@ -158,6 +158,9 @@ export function AdminPage() {
   const [walletCatTarget, setWalletCatTarget] = useState<string>('');
   const [editMainSponsors, setEditMainSponsors] = useState<string | null>(null);
   const [editScheduledAt, setEditScheduledAt] = useState<string | null>(null);
+  const [editMinSquad, setEditMinSquad] = useState<string | null>(null);
+  const [editMaxSquad, setEditMaxSquad] = useState<string | null>(null);
+  const [editDefaultPurse, setEditDefaultPurse] = useState<string | null>(null);
   const [uploadingField, setUploadingField] = useState<string | null>(null);
 
   const handleMediaUpload = async (
@@ -3067,17 +3070,82 @@ export function AdminPage() {
                     )}
                   </div>
                 </div>
-                <div className="grid grid-cols-3 gap-3 text-xs text-slate-300">
-                  <div className="rounded-lg bg-[#070a10] p-3 border border-white/10">
-                    Min Squad: <strong>{auction.minSquadSize}</strong>
+                <div className="space-y-2.5 pt-1">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-slate-300">
+                    <div>
+                      <label className="block text-[11px] text-slate-400 mb-1">Min Squad</label>
+                      <input
+                        type="number"
+                        min={1}
+                        step={1}
+                        value={editMinSquad ?? String(auction.minSquadSize)}
+                        onChange={(e) => setEditMinSquad(e.target.value)}
+                        className="w-full rounded-lg bg-[#070a10] px-3 py-1.5 border border-white/15 text-xs font-bold text-white outline-none focus:border-red-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-slate-400 mb-1">Max Squad</label>
+                      <input
+                        type="number"
+                        min={1}
+                        step={1}
+                        value={editMaxSquad ?? String(auction.maxSquadSize)}
+                        onChange={(e) => setEditMaxSquad(e.target.value)}
+                        className="w-full rounded-lg bg-[#070a10] px-3 py-1.5 border border-white/15 text-xs font-bold text-white outline-none focus:border-red-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-slate-400 mb-1">
+                        Default Purse ({auction.currencyLabel})
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        step={1}
+                        value={editDefaultPurse ?? String(auction.defaultPurse)}
+                        onChange={(e) => setEditDefaultPurse(e.target.value)}
+                        className="w-full rounded-lg bg-[#070a10] px-3 py-1.5 border border-white/15 text-xs font-bold text-white outline-none focus:border-red-500"
+                      />
+                    </div>
                   </div>
-                  <div className="rounded-lg bg-[#070a10] p-3 border border-white/10">
-                    Max Squad: <strong>{auction.maxSquadSize}</strong>
-                  </div>
-                  <div className="rounded-lg bg-[#070a10] p-3 border border-white/10">
-                    Default Purse:{' '}
-                    <strong>{formatCurrency(auction.defaultPurse, auction.currencyLabel)}</strong>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const rawMin = (editMinSquad ?? String(auction.minSquadSize)).trim();
+                      const rawMax = (editMaxSquad ?? String(auction.maxSquadSize)).trim();
+                      const rawPurse = (editDefaultPurse ?? String(auction.defaultPurse)).trim();
+                      const minSquadSize = rawMin ? Math.floor(Number(rawMin)) : NaN;
+                      const maxSquadSize = rawMax ? Math.floor(Number(rawMax)) : NaN;
+                      const defaultPurse = rawPurse ? Math.floor(Number(rawPurse)) : NaN;
+                      if (!Number.isFinite(minSquadSize) || minSquadSize < 1) {
+                        notify('Min Squad must be at least 1');
+                        return;
+                      }
+                      if (!Number.isFinite(maxSquadSize) || maxSquadSize < minSquadSize) {
+                        notify('Max Squad must be greater than or equal to Min Squad');
+                        return;
+                      }
+                      if (!Number.isFinite(defaultPurse) || defaultPurse < 0) {
+                        notify('Default Purse cannot be negative');
+                        return;
+                      }
+                      void handleAction(async (latest, applyOpt) => {
+                        const updated = await auctionService.updateAuctionSettings(
+                          auction.id,
+                          { minSquadSize, maxSquadSize, defaultPurse },
+                          latest,
+                          applyOpt
+                        );
+                        setEditMinSquad(null);
+                        setEditMaxSquad(null);
+                        setEditDefaultPurse(null);
+                        return updated;
+                      }, 'Tournament rules updated');
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold cursor-pointer"
+                  >
+                    Save Rules
+                  </button>
                 </div>
               </div>
             </div>
