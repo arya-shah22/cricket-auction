@@ -90,10 +90,10 @@ describe('excelUtils', () => {
 
     const demo = createDemoBundle();
     const exportWb = buildAuctionExportWorkbook(demo.auction, demo.teams, demo.players);
-    expect(exportWb.SheetNames).toEqual(['Summary', 'Team Squads', 'All Players']);
+    expect(exportWb.SheetNames).toEqual(['Team Squads', 'All Players', 'Summary']);
 
     const teamWb = buildSingleTeamWorkbook(demo.auction, demo.teams[0], demo.players);
-    expect(teamWb.SheetNames).toEqual(['Team Summary', 'Squad Players']);
+    expect(teamWb.SheetNames).toEqual(['Squad Players', 'Team Summary']);
 
     const shareText = buildTeamShareText(demo.auction, demo.teams[0], demo.players);
     expect(shareText).toContain(demo.teams[0].name);

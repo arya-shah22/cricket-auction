@@ -379,33 +379,6 @@ export function buildAuctionExportWorkbook(
   const wb = XLSX.utils.book_new();
   const teamMap = new Map(teams.map((t) => [t.id, t]));
 
-  const summaryRows = teams.map((team) => {
-    const squad = players.filter((p) => p.status === 'sold' && p.soldToTeamId === team.id);
-    const spent = squad.reduce((sum, p) => sum + (p.soldPrice ?? 0), 0);
-    return {
-      Team: team.name,
-      Code: team.shortCode,
-      'T-Shirt Colour': team.tshirtColor?.trim() || '-',
-      Owner: team.ownerName,
-      'Initial Purse': team.initialPurse,
-      Spent: spent,
-      'Remaining Purse': team.remainingPurse,
-      'Players Bought': squad.length,
-    };
-  });
-  const summaryWs = XLSX.utils.json_to_sheet(summaryRows);
-  summaryWs['!cols'] = [
-    { wch: 24 },
-    { wch: 8 },
-    { wch: 18 },
-    { wch: 28 },
-    { wch: 14 },
-    { wch: 14 },
-    { wch: 16 },
-    { wch: 14 },
-  ];
-  XLSX.utils.book_append_sheet(wb, summaryWs, 'Summary');
-
   const squadWs = buildSquadWorksheet(teams, players);
   XLSX.utils.book_append_sheet(wb, squadWs, 'Team Squads');
 
@@ -445,6 +418,33 @@ export function buildAuctionExportWorkbook(
   ];
   XLSX.utils.book_append_sheet(wb, allWs, 'All Players');
 
+  const summaryRows = teams.map((team) => {
+    const squad = players.filter((p) => p.status === 'sold' && p.soldToTeamId === team.id);
+    const spent = squad.reduce((sum, p) => sum + (p.soldPrice ?? 0), 0);
+    return {
+      Team: team.name,
+      Code: team.shortCode,
+      'T-Shirt Colour': team.tshirtColor?.trim() || '-',
+      Owner: team.ownerName,
+      'Initial Purse': team.initialPurse,
+      Spent: spent,
+      'Remaining Purse': team.remainingPurse,
+      'Players Bought': squad.length,
+    };
+  });
+  const summaryWs = XLSX.utils.json_to_sheet(summaryRows);
+  summaryWs['!cols'] = [
+    { wch: 24 },
+    { wch: 8 },
+    { wch: 18 },
+    { wch: 32 },
+    { wch: 16 },
+    { wch: 16 },
+    { wch: 18 },
+    { wch: 16 },
+  ];
+  XLSX.utils.book_append_sheet(wb, summaryWs, 'Summary');
+
   return wb;
 }
 
@@ -467,6 +467,9 @@ export function buildSingleTeamWorkbook(
   const squad = players.filter((p) => p.status === 'sold' && p.soldToTeamId === team.id);
   const spent = squad.reduce((sum, p) => sum + (p.soldPrice ?? 0), 0);
 
+  const squadWs = buildSquadWorksheet([team], players);
+  XLSX.utils.book_append_sheet(wb, squadWs, 'Squad Players');
+
   const summaryRows = [
     {
       Tournament: auction.name,
@@ -480,10 +483,19 @@ export function buildSingleTeamWorkbook(
       'Players Bought': squad.length,
     },
   ];
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summaryRows), 'Team Summary');
-
-  const squadWs = buildSquadWorksheet([team], players);
-  XLSX.utils.book_append_sheet(wb, squadWs, 'Squad Players');
+  const teamSummaryWs = XLSX.utils.json_to_sheet(summaryRows);
+  teamSummaryWs['!cols'] = [
+    { wch: 14 },
+    { wch: 24 },
+    { wch: 8 },
+    { wch: 18 },
+    { wch: 32 },
+    { wch: 16 },
+    { wch: 16 },
+    { wch: 18 },
+    { wch: 16 },
+  ];
+  XLSX.utils.book_append_sheet(wb, teamSummaryWs, 'Team Summary');
 
   return wb;
 }
