@@ -123,4 +123,23 @@ describe('Dynamic Open Graph generator (api/og & api/og-image)', () => {
     expect(html).toContain('Cup &quot;2027&quot; &lt;Pro&gt; — Live Big Screen');
     expect(html).toContain(`content="${origin}/og-default.jpg"`);
   });
+
+  it('marks Open Graph share title & description as expired when auction status is completed', () => {
+    const expiredMeta = buildOgMetadata({
+      route: 'watch',
+      auctionId: 'bpl4-r2ki',
+      origin,
+      auction: {
+        id: 'bpl4-r2ki',
+        name: 'BPL4',
+        tagline: 'BARGAM PREMIER LEAGUE - 4',
+        main_sponsors: null,
+        logo_url: null,
+        scheduled_at: null,
+        status: 'completed',
+      },
+    });
+    expect(expiredMeta.title).toBe('BPL4 — Link Expired');
+    expect(expiredMeta.description).toContain('Shared links for BPL4 have expired.');
+  });
 });

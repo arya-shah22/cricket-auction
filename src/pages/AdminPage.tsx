@@ -966,7 +966,8 @@ export function AdminPage() {
                           Auction Completed
                         </div>
                         <p className="text-sm text-slate-300">
-                          This auction has ended. Big Screen and Player Live links are now expired.
+                          This auction has ended. All shared broadcast, live stream, and owner/squad
+                          tracker links are now expired.
                         </p>
                         <div className="flex flex-wrap items-center justify-center gap-2.5">
                           <button

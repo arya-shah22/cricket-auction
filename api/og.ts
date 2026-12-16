@@ -253,6 +253,8 @@ export function buildOgMetadata(params: {
     };
   }
 
+  const isCompleted = auction.status === 'completed';
+
   const routeSuffix =
     route === 'screen'
       ? 'Live Big Screen'
@@ -264,7 +266,9 @@ export function buildOgMetadata(params: {
             ? 'Live Video Stream'
             : 'Live Cricket Auction';
 
-  const title = `${auction.name} — ${routeSuffix}`;
+  const title = isCompleted
+    ? `${auction.name} — Link Expired`
+    : `${auction.name} — ${routeSuffix}`;
 
   const descParts: string[] = [];
   if (auction.tagline?.trim()) {
@@ -274,7 +278,11 @@ export function buildOgMetadata(params: {
   if (when) {
     descParts.push(when);
   }
-  descParts.push('Watch the live cricket auction & player bids!');
+  descParts.push(
+    isCompleted
+      ? `This auction has ended. Shared links for ${auction.name} have expired.`
+      : 'Watch the live cricket auction & player bids!'
+  );
 
   const description = descParts.join(' • ');
   const imageUrl = resolveShareImageUrl(auction.logo_url, origin, auction.id);

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import {
   Camera,
@@ -10,6 +10,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { AvatarBadge } from '../components/AvatarBadge';
+import { ExpiredLinkScreen } from '../components/ExpiredLinkScreen';
 import { ViewerCountBadge } from '../components/ViewerCountBadge';
 import { useAuctionBundle } from '../hooks/useAuctionBundle';
 import { type CameraFacing, useLiveKitPublisher } from '../hooks/useLiveKitBroadcast';
@@ -48,11 +49,18 @@ export function StreamCameraPage() {
 
   const effectivePin = unlocked ? pinInput.trim() || storedPin || '' : storedPin || '';
   const isUnlocked = Boolean(bundle && (unlocked || storedPin === bundle.auction.adminPin));
+  const isCompleted = bundle?.auction.status === 'completed';
+
+  useEffect(() => {
+    if (isCompleted && publishing) {
+      setPublishing(false);
+    }
+  }, [isCompleted, publishing]);
 
   const { previewVideoRef, status, errorMsg, wakeLockActive } = useLiveKitPublisher({
     auctionId,
     adminPin: effectivePin || bundle?.auction.adminPin || '',
-    publishing: Boolean(isUnlocked && publishing),
+    publishing: Boolean(isUnlocked && publishing && !isCompleted),
     micEnabled: streamState.micEnabled,
     facingMode,
   });
@@ -60,7 +68,7 @@ export function StreamCameraPage() {
   const viewerCount = useStreamViewerCount({
     auctionId,
     trackSelf: false,
-    enabled: isUnlocked,
+    enabled: Boolean(isUnlocked && !isCompleted),
   });
 
   if (loading) {
@@ -80,6 +88,16 @@ export function StreamCameraPage() {
   }
 
   const { auction } = bundle;
+
+  if (auction.status === 'completed') {
+    return (
+      <ExpiredLinkScreen
+        auctionName={auction.name}
+        logoUrl={auction.logoUrl}
+        message="This Stage Camera broadcast link has expired because the auction has ended. Camera feed has been disconnected."
+      />
+    );
+  }
 
   if (!isUnlocked) {
     const handleUnlock = (e: React.FormEvent) => {

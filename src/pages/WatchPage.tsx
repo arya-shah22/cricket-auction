@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { ChevronDown, ChevronUp, Coffee, Gavel, Search, Users, Wallet } from 'lucide-react';
 import { AvatarBadge } from '../components/AvatarBadge';
+import { ExpiredLinkScreen } from '../components/ExpiredLinkScreen';
 import { PlayerPortrait } from '../components/PlayerPortrait';
 import { RoleBadge } from '../components/RoleBadge';
 import { SoundToggleButton } from '../components/SoundToggleButton';
@@ -27,7 +28,7 @@ export function WatchPage() {
     skipWalletTransactions: true,
   });
   const [soundEnabled, setSoundEnabled] = useState(true);
-  useAuctionSounds(bundle, soundEnabled);
+  useAuctionSounds(bundle, Boolean(soundEnabled && bundle?.auction.status !== 'completed'));
   const resolvePhotoUrl = usePlayerPhotoPreload(bundle);
   const [activeTab, setActiveTab] = useState<WatchTab>(teamToken ? 'squad' : 'teams');
   const [expandedTeamId, setExpandedTeamId] = useState<string | null>(null);
@@ -56,6 +57,21 @@ export function WatchPage() {
   }
 
   const { auction, teams, players, state } = bundle;
+  if (auction.status === 'completed') {
+    return (
+      <ExpiredLinkScreen
+        auctionName={auction.name}
+        logoUrl={auction.logoUrl}
+        subtitle={myTeam ? `Owner Sublink • ${myTeam.name}` : undefined}
+        message={
+          myTeam
+            ? `The Team Owner tracker link for ${myTeam.name} has expired because the auction has ended. Thank you for participating!`
+            : 'This Squads & Spectator Tracker link has expired because the auction has ended. Thank you for joining!'
+        }
+      />
+    );
+  }
+
   const currentPlayer = players.find((p) => p.id === state.currentPlayerId) ?? null;
   const leadingTeam = teams.find((t) => t.id === state.leadingTeamId) ?? null;
 

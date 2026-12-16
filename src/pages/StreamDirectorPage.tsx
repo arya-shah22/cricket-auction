@@ -15,6 +15,7 @@ import {
   Video,
 } from 'lucide-react';
 import { AvatarBadge } from '../components/AvatarBadge';
+import { ExpiredLinkScreen } from '../components/ExpiredLinkScreen';
 import { ShareLinkButton } from '../components/ShareLinkButton';
 import { ViewerCountBadge } from '../components/ViewerCountBadge';
 import type { StreamViewMode } from '../engine/types';
@@ -60,6 +61,7 @@ export function StreamDirectorPage() {
 
   const effectivePin = unlocked ? pinInput.trim() || storedPin || '' : storedPin || '';
   const isUnlocked = Boolean(bundle && (unlocked || storedPin === bundle.auction.adminPin));
+  const isCompleted = bundle?.auction.status === 'completed';
 
   const {
     videoRef,
@@ -70,7 +72,7 @@ export function StreamDirectorPage() {
     viewerCount: lkViewerCount,
   } = useLiveKitViewer({
     auctionId,
-    enabled: Boolean(isUnlocked && previewEnabled && streamState.cameraLive),
+    enabled: Boolean(isUnlocked && previewEnabled && streamState.cameraLive && !isCompleted),
     role: 'director',
     adminPin: effectivePin || bundle?.auction.adminPin,
   });
@@ -78,7 +80,7 @@ export function StreamDirectorPage() {
   const viewerCount = useStreamViewerCount({
     auctionId,
     trackSelf: false,
-    enabled: isUnlocked,
+    enabled: Boolean(isUnlocked && !isCompleted),
     liveKitViewerCount: lkViewerCount,
   });
 
@@ -99,6 +101,16 @@ export function StreamDirectorPage() {
   }
 
   const { auction, state } = bundle;
+
+  if (auction.status === 'completed') {
+    return (
+      <ExpiredLinkScreen
+        auctionName={auction.name}
+        logoUrl={auction.logoUrl}
+        message="This Stream Director control link has expired because the auction has ended. All public stream viewers have been disconnected."
+      />
+    );
+  }
 
   if (!isUnlocked) {
     const handleUnlock = (e: React.FormEvent) => {
